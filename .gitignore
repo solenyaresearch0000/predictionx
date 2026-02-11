@@ -1,0 +1,49 @@
+# Dependencies
+node_modules/
+.venv/
+venv/
+*.egg-info/
+__pycache__/
+
+# Build artifacts
+out/
+dist/
+build/
+.foundry/
+cache/
+contracts/cache/
+contracts/out/
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+.secret
+*.pem
+*.key
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*.iml
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Sensitive
+broadcast/
+cache/
+.keystores/
+
+# Broadcast/deployment artifacts (but keep the script definitions)
+contracts/broadcast/*/dry-run/
+contracts/broadcast/*/*.json

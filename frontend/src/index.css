@@ -1,0 +1,27 @@
+@import "tailwindcss";
+
+/* FusionX Custom Theme */
+:root {
+  --fusionx-primary: #f0b90b;
+  --fusionx-primary-hover: #e6a800;
+  --fusionx-bg-dark: #0b0e11;
+  --fusionx-bg-card: #1e2329;
+  --fusionx-bg-input: #2b3139;
+  --fusionx-text: #eaecef;
+  --fusionx-text-secondary: #848e9c;
+  --fusionx-success: #0ecb81;
+  --fusionx-danger: #f6465d;
+  --fusionx-border: #2b3139;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background-color: var(--fusionx-bg-dark);
+  color: var(--fusionx-text);
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+}
+
+#root {
+  min-height: 100vh;
+}
