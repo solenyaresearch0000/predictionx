@@ -80,13 +80,12 @@ export function useCreateMarket() {
       return
     }
     console.log('Creating market on factory', effectiveFactoryAddress, 'with token', token)
-    // V2 uses createBinaryMarket with separate yesOdds and noOdds
-    // For simplicity, use same odds for both (fair market)
+    // V2 uses challenger-only model with single odds parameter
     createMarket({
       address: effectiveFactoryAddress,
       abi: challengerFactoryV2Abi,
-      functionName: 'createBinaryMarket',
-      args: [token, statement, collateral, odds, odds], // yesOdds = noOdds
+      functionName: 'createMarket',
+      args: [token, statement, collateral, odds],
       gas: 500_000n,
     })
   }

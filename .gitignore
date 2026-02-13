@@ -47,3 +47,10 @@ cache/
 # Broadcast/deployment artifacts (but keep the script definitions)
 contracts/broadcast/*/dry-run/
 contracts/broadcast/*/*.json
+
+# Project documentation (local only)
+CHECKPOINT_*.md
+ORCHESTRATION_PROMPT.md
+wallet_integration_design.md
+Challenger Mode/
+challenger_mode/
