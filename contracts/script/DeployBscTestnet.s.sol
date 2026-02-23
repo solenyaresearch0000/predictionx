@@ -21,6 +21,8 @@ contract DeployBscTestnet is Script {
         console.log("=== FusionX BNB Testnet Deployment ===");
         console.log("Deployer:", msg.sender);
 
+        // BSC testnet requires minimum 0.1 gwei gas price
+        vm.txGasPrice(5 gwei);
         vm.startBroadcast();
 
         // 1. Deploy ContractRegistry

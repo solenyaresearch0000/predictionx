@@ -58,7 +58,7 @@ contract ChallengerMarketV2Test is Test {
     function _createMarket(uint256 odds_) internal returns (ChallengerMarketV2) {
         vm.startPrank(creator);
         token.approve(address(factory), COLLATERAL);
-        address marketAddr = factory.createMarket(address(token), "Will BTC hit $200k?", COLLATERAL, odds_);
+        address marketAddr = factory.createMarket(address(token), "Will BTC hit $200k?", COLLATERAL, odds_, 0, 0);
         vm.stopPrank();
         return ChallengerMarketV2(marketAddr);
     }
@@ -73,6 +73,10 @@ contract ChallengerMarketV2Test is Test {
     function _resolve(ChallengerMarketV2 market, IChallengerMarketV2.Outcome outcome_) internal {
         vm.prank(admin);
         factory.resolveMarket(address(market), outcome_);
+        // Warp past the 24h timelock and approve so existing tests reach claimable state
+        vm.warp(block.timestamp + 24 hours + 1);
+        vm.prank(admin);
+        factory.approvePayout(address(market));
     }
 
     // ============ Basic Tests ============

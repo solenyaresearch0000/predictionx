@@ -12,6 +12,7 @@
   "dependencies": {
     "@0xsequence/connect": "^5.4.8",
     "@tanstack/react-query": "^5.90.20",
+    "netlify-cli": "^23.15.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-router-dom": "^7.13.0",

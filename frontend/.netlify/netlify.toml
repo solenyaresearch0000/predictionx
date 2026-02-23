@@ -12,6 +12,7 @@ redirects = []
 publish = "/home/user/Desktop/claude/FusionX/frontend/dist"
 publishOrigin = "config"
 commandOrigin = "config"
+base = "/home/user/Desktop/claude/FusionX/frontend"
 command = "npm run build"
 functions = "/home/user/Desktop/claude/FusionX/frontend/functions"
 

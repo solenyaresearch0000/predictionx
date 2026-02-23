@@ -3,7 +3,7 @@ import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import { SequenceConnect, useWaasFeeOptions } from '@0xsequence/connect'
 import { sequenceConfig } from './config/sequence'
 import { Header } from './components'
-import { HomePage, CreateMarketPage, MarketPage, MyBetsPage } from './pages'
+import { HomePage, CreateMarketPage, MarketPage, MyBetsPage, MyMarketsPage } from './pages'
 
 /**
  * Registers the Sequence WaaS fee confirmation handler.
@@ -60,6 +60,7 @@ function App() {
                 <Route path="/create" element={<CreateMarketPage />} />
                 <Route path="/market/:address" element={<MarketPage />} />
                 <Route path="/my-bets" element={<MyBetsPage />} />
+                <Route path="/my-markets" element={<MyMarketsPage />} />
               </Routes>
             </main>
           </div>

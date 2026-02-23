@@ -7,8 +7,12 @@ interface PoolStatsProps {
 }
 
 export function PoolStats({ market }: PoolStatsProps) {
-  const capacityUsed = market.collateral > 0n
-    ? Number(market.collateral - market.remainingCapacity) / Number(market.collateral) * 100
+  // Max challenge capacity = collateral / odds (how much challengers can bet total)
+  const maxCapacity = market.odds > 0n
+    ? Number(market.collateral) * 1e18 / Number(market.odds)
+    : 0
+  const capacityUsed = maxCapacity > 0
+    ? (maxCapacity - Number(market.remainingCapacity)) / maxCapacity * 100
     : 0
 
   return (
@@ -19,7 +23,7 @@ export function PoolStats({ market }: PoolStatsProps) {
         {/* Collateral */}
         <div className="flex justify-between">
           <span className="text-[var(--fusionx-text-secondary)]">Creator Collateral</span>
-          <span className="font-medium">{formatUnits(market.collateral, 18)} USDT</span>
+          <span className="font-medium">{parseFloat(formatUnits(market.collateral, 18)).toFixed(2)} USDT</span>
         </div>
 
         {/* Odds */}
@@ -34,7 +38,7 @@ export function PoolStats({ market }: PoolStatsProps) {
         <div className="flex justify-between">
           <span className="text-[var(--fusionx-text-secondary)]">Total Challenges</span>
           <span className="font-medium text-[var(--fusionx-danger)]">
-            {formatUnits(market.totalBets, 18)} USDT
+            {parseFloat(formatUnits(market.totalBets, 18)).toFixed(2)} USDT
           </span>
         </div>
 
@@ -42,7 +46,7 @@ export function PoolStats({ market }: PoolStatsProps) {
         <div className="flex justify-between pt-2 border-t border-[var(--fusionx-border)]">
           <span className="text-[var(--fusionx-text-secondary)]">Total Pool</span>
           <span className="font-semibold">
-            {formatUnits(market.totalPool, 18)} USDT
+            {parseFloat(formatUnits(market.totalPool, 18)).toFixed(2)} USDT
           </span>
         </div>
 
@@ -51,7 +55,7 @@ export function PoolStats({ market }: PoolStatsProps) {
           <div className="flex justify-between mb-1">
             <span className="text-[var(--fusionx-text-secondary)]">Remaining Capacity</span>
             <span className="font-medium">
-              {formatUnits(market.remainingCapacity, 18)} USDT left
+              {parseFloat(formatUnits(market.remainingCapacity, 18)).toFixed(2)} USDT left
             </span>
           </div>
           <div className="h-2 bg-[var(--fusionx-bg-input)] rounded-full overflow-hidden">
@@ -72,6 +76,28 @@ export function PoolStats({ market }: PoolStatsProps) {
             {(Number(market.platformFeeRate) / 1e18 * 100).toFixed(1)}%
           </span>
         </div>
+
+        {/* Betting Window */}
+        {(market.startTime > 0n || market.endTime > 0n) && (
+          <div className="pt-2 border-t border-[var(--fusionx-border)] space-y-2">
+            {market.startTime > 0n && (
+              <div className="flex justify-between">
+                <span className="text-[var(--fusionx-text-secondary)]">Betting Opens</span>
+                <span className="font-medium text-xs">
+                  {new Date(Number(market.startTime) * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                </span>
+              </div>
+            )}
+            {market.endTime > 0n && (
+              <div className="flex justify-between">
+                <span className="text-[var(--fusionx-text-secondary)]">Betting Closes</span>
+                <span className={`font-medium text-xs ${Date.now() > Number(market.endTime) * 1000 ? 'text-orange-400' : ''}`}>
+                  {new Date(Number(market.endTime) * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   )

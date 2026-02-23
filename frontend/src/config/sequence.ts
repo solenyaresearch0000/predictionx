@@ -24,9 +24,10 @@ if (import.meta.env.DEV) {
   }
 }
 
-// Create Sequence config using the SDK's createConfig function
-// Use 'waas' wallet type for embedded wallets with social login
-export const sequenceConfig = createConfig('waas', {
+// Create Sequence config using 'universal' wallet type so that both:
+// - Sequence embedded wallet (social login / WaaS) when waasConfigKey is set
+// - External wallets (MetaMask, Rabby, and other injected wallets) are available
+export const sequenceConfig = createConfig('universal', {
   appName: 'FusionX',
   projectAccessKey,
   waasConfigKey,

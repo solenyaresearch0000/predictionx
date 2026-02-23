@@ -52,5 +52,11 @@ contracts/broadcast/*/*.json
 CHECKPOINT_*.md
 ORCHESTRATION_PROMPT.md
 wallet_integration_design.md
+CHANGELOG-*.md
+UPDATES-*.md
+contracts/SECURITY_AUDIT.md
 Challenger Mode/
 challenger_mode/
+
+# Local Netlify folder
+.netlify

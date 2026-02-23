@@ -50,17 +50,30 @@ export function formatOdds(odds: bigint): string {
 // Parse odds input (e.g., "1.5" -> 1.5e18)
 export function parseOdds(value: string): bigint {
   const num = parseFloat(value)
+  if (!Number.isFinite(num) || num <= 0) return 0n
   return BigInt(Math.floor(num * 1e18))
 }
 
-// Market state constants (matches Solidity enum)
+// Market state constants (matches Solidity IChallengerMarketV2.State enum)
 export const MarketState = {
   Open: 0,
-  Resolved: 1,
-  Settled: 2,
-  Cancelled: 3
+  Resolved: 1,         // LEGACY — pre-upgrade markets only, claims still work
+  Cancelled: 2,
+  PendingApproval: 3,  // Outcome declared, awaiting admin sign-off
+  Approved: 4,         // Admin approved, claims open
+  Disputed: 5,         // Deactivated — kept for enum compatibility, not exposed in UI
+  Rejected: 6,         // Admin rejected, refunds available
 } as const
 export type MarketState = (typeof MarketState)[keyof typeof MarketState]
+
+// Admin wallet — can resolve, approve, reject markets
+export const ADMIN_ADDRESS = '0x2018b0c31c608c51dc198f2fcdd417ae1cbab252'
+
+// Timelock disabled for this version (PAYOUT_TIMELOCK = 0 in factory)
+// export const PAYOUT_TIMELOCK_MS = 0
+
+// Dispute feature deactivated for this version — constant kept for future use
+// export const DISPUTE_WINDOW_MS = 4 * 60 * 60 * 1000
 
 // Market outcome constants (matches Solidity IChallengerMarketV2.Outcome enum)
 export const MarketOutcome = {

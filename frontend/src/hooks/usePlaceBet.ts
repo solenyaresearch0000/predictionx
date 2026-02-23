@@ -1,5 +1,6 @@
 import { useWriteContract, useWaitForTransactionReceipt, useReadContract, useAccount } from 'wagmi'
 import { type Address } from 'viem'
+import { keepPreviousData } from '@tanstack/react-query'
 import { challengerMarketV2Abi, erc20Abi } from '../abis'
 
 export function usePlaceBet(marketAddress: Address | undefined, tokenAddress: Address | undefined) {
@@ -13,6 +14,19 @@ export function usePlaceBet(marketAddress: Address | undefined, tokenAddress: Ad
     args: userAddress && marketAddress ? [userAddress, marketAddress] : undefined,
     query: {
       enabled: !!userAddress && !!marketAddress && !!tokenAddress,
+      placeholderData: keepPreviousData,
+    },
+  })
+
+  // Check user's token balance
+  const { data: balance } = useReadContract({
+    address: tokenAddress,
+    abi: erc20Abi,
+    functionName: 'balanceOf',
+    args: userAddress ? [userAddress] : undefined,
+    query: {
+      enabled: !!userAddress && !!tokenAddress,
+      placeholderData: keepPreviousData,
     },
   })
 
@@ -38,14 +52,15 @@ export function usePlaceBet(marketAddress: Address | undefined, tokenAddress: Ad
   const { isLoading: isBetConfirming, isSuccess: isBetConfirmed } =
     useWaitForTransactionReceipt({ hash: betHash })
 
-  const handleApprove = async (amount: bigint) => {
+  const MAX_UINT256 = 2n ** 256n - 1n
+
+  const handleApprove = async (_amount: bigint) => {
     if (!tokenAddress || !marketAddress) return
     approve({
       address: tokenAddress,
       abi: erc20Abi,
       functionName: 'approve',
-      args: [marketAddress, amount],
-      gas: 100_000n,
+      args: [marketAddress, MAX_UINT256],
     })
   }
 
@@ -56,7 +71,6 @@ export function usePlaceBet(marketAddress: Address | undefined, tokenAddress: Ad
       abi: challengerMarketV2Abi,
       functionName: 'placeBet',
       args: [amount],
-      gas: 300_000n,
     })
   }
 
@@ -66,6 +80,8 @@ export function usePlaceBet(marketAddress: Address | undefined, tokenAddress: Ad
   }
 
   return {
+    // Balance
+    balance,
     // Allowance
     allowance,
     needsApproval,

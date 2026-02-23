@@ -1,4 +1,4 @@
-# PRD: Phase 2 - Polymarket Model (Binary Outcomes + Order Book)
+# PRD: Phase 2 - Polymarket Model (Binary Outcomes + CLOB)
 
 **Product:** FusionX Prediction Market Platform
 **Phase:** Polymarket Model (Month 6)
@@ -8,6 +8,8 @@
 **Target Date:** June 30, 2026
 **Dependencies:** Phase 1 Open Beta complete + PMF validated
 
+**Architecture:** CLOB-only (Central Limit Order Book) - **NO AMM, NO LP pools**
+
 ---
 
 ## Problem Statement
@@ -16,7 +18,7 @@
 
 **User Pain:**
 - **Power Users:** Want to trade YES/NO shares like Polymarket (price = probability)
-- **Market Makers:** Want to provide liquidity and earn fees
+- **Market Makers:** Want to provide liquidity via limit orders and earn bid-ask spread
 - **Traders:** Want better price discovery through order books (not just fixed odds)
 
 **Business Impact:**
@@ -32,10 +34,10 @@
 - [ ] 200 active curators (↑ 4x from Phase 1)
 - [ ] 8,000 total bettors (↑ 4x from Phase 1)
 - [ ] $200,000 TVL (↑ 4x from Phase 1)
-- [ ] Order book depth ≥$5K on top 10 markets
+- [ ] Order book depth ≥$5K on top 10 markets (bid + ask combined)
 - [ ] <5% failed trade rate (order matching success)
-- [ ] Liquidity provider (LP) count: ≥20 active LPs
-- [ ] LP APY: ≥15% (to attract liquidity)
+- [ ] ≥20 active market makers (placing limit orders on both sides)
+- [ ] Avg bid-ask spread <2% on top markets
 
 ### Exit Criteria to Phase 3
 - Polymarket model generates >30% of total volume (proves demand)
@@ -48,23 +50,20 @@
 ## User Stories
 
 ### As a Prediction Market Trader
-- I want to buy YES shares at current market price so that I profit if outcome is YES
+- I want to buy YES shares at current best ask price so that I profit if outcome is YES
 - I want to place limit orders (buy YES at $0.45) so that I get better prices
 - I want to see order book depth so that I know liquidity before trading
 - I want to sell my shares before resolution so that I can exit early
 
-### As a Liquidity Provider (LP)
-- I want to provide liquidity to AMM pools so that I earn trading fees
-- I want to see my LP APY so that I know if it's profitable
-- I want to withdraw liquidity anytime so that I'm not locked in
-
-### As a Curator (Existing)
-- I want to create Polymarket-style markets so that I attract more bettors
-- I want to choose between ChallengerMode OR Polymarket model so that I pick the right format
-
-### As a Market Maker (Advanced)
+### As a Market Maker
+- I want to place limit orders on both bid and ask sides so that I earn bid-ask spread
 - I want API access to place/cancel orders programmatically
 - I want low latency order matching so that I can arbitrage efficiently
+- I want fee rebates for providing liquidity (maker rebates)
+
+### As a Curator (Existing)
+- I want to create Polymarket-style markets so that I attract more sophisticated traders
+- I want to choose between ChallengerMode OR Polymarket model so that I pick the right format
 
 ---
 
@@ -90,12 +89,13 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 /// @title BinaryMarket
 /// @notice Binary outcome market with YES/NO shares
 /// @dev YES + NO = 1 collateral token (e.g., $1 USDT)
+/// @dev CLOB-only: No AMM, pure order book matching
 contract BinaryMarket {
     using SafeERC20 for IERC20;
 
     // Share tokens
-    ERC20 public yesToken;
-    ERC20 public noToken;
+    YesToken public yesToken;
+    NoToken public noToken;
 
     // Collateral token (USDT, USDC, etc.)
     IERC20 public collateral;
@@ -108,84 +108,71 @@ contract BinaryMarket {
     enum Outcome { Unresolved, Yes, No, Invalid }
     Outcome public outcome;
 
-    // AMM state
-    uint256 public yesReserve;
-    uint256 public noReserve;
-    uint256 public constant FEE_BPS = 20; // 0.2% fee
+    // Fee structure
+    uint256 public constant TAKER_FEE_BPS = 20; // 0.2% taker fee
+    uint256 public constant MAKER_REBATE_BPS = 10; // 0.1% maker rebate (50% of taker fee)
 
     /// @notice Mint YES and NO shares by depositing collateral
     /// @dev Mints equal amounts of YES and NO (1:1 with collateral)
+    /// @param amount Amount of collateral to deposit
     function mint(uint256 amount) external {
         collateral.safeTransferFrom(msg.sender, address(this), amount);
         yesToken.mint(msg.sender, amount);
         noToken.mint(msg.sender, amount);
+        emit SharesMinted(msg.sender, amount);
     }
 
     /// @notice Burn YES and NO shares to redeem collateral
     /// @dev Burns equal amounts, returns collateral
+    /// @param amount Amount of shares to burn
     function burn(uint256 amount) external {
         yesToken.burn(msg.sender, amount);
         noToken.burn(msg.sender, amount);
         collateral.safeTransfer(msg.sender, amount);
+        emit SharesBurned(msg.sender, amount);
     }
 
-    /// @notice Swap YES for NO (or vice versa) via AMM
-    /// @dev Uses constant product formula (x * y = k)
-    function swap(
+    /// @notice Execute matched order (called by relayer)
+    /// @dev Transfers shares between maker and taker
+    /// @param maker Address of limit order placer
+    /// @param taker Address of market order placer
+    /// @param buyYes True if buying YES, false if buying NO
+    /// @param size Number of shares to trade
+    /// @param price Price in basis points (6000 = $0.60)
+    function executeOrder(
+        address maker,
+        address taker,
         bool buyYes,
-        uint256 amountIn,
-        uint256 minAmountOut
-    ) external returns (uint256 amountOut) {
-        // Calculate output using constant product formula
-        uint256 amountInWithFee = amountIn * (10000 - FEE_BPS) / 10000;
+        uint256 size,
+        uint256 price
+    ) external onlyRelayer {
+        require(outcome == Outcome.Unresolved, "Market resolved");
+
+        // Calculate amounts
+        uint256 takerCost = (size * price) / 10000;
+        uint256 takerFee = (takerCost * TAKER_FEE_BPS) / 10000;
+        uint256 makerRebate = (takerCost * MAKER_REBATE_BPS) / 10000;
 
         if (buyYes) {
-            // Buy YES with NO shares
-            amountOut = (yesReserve * amountInWithFee) / (noReserve + amountInWithFee);
-            require(amountOut >= minAmountOut, "Slippage");
-
-            noToken.burn(msg.sender, amountIn);
-            yesToken.mint(msg.sender, amountOut);
-
-            noReserve += amountIn;
-            yesReserve -= amountOut;
+            // Taker buys YES from maker
+            yesToken.transferFrom(maker, taker, size);
+            collateral.transferFrom(taker, maker, takerCost - takerFee + makerRebate);
+            collateral.transferFrom(taker, feeRecipient, takerFee - makerRebate);
         } else {
-            // Buy NO with YES shares
-            amountOut = (noReserve * amountInWithFee) / (yesReserve + amountInWithFee);
-            require(amountOut >= minAmountOut, "Slippage");
-
-            yesToken.burn(msg.sender, amountIn);
-            noToken.mint(msg.sender, amountOut);
-
-            yesReserve += amountIn;
-            noReserve -= amountOut;
+            // Taker buys NO from maker
+            noToken.transferFrom(maker, taker, size);
+            collateral.transferFrom(taker, maker, takerCost - takerFee + makerRebate);
+            collateral.transferFrom(taker, feeRecipient, takerFee - makerRebate);
         }
 
-        emit Swap(msg.sender, buyYes, amountIn, amountOut);
-    }
-
-    /// @notice Add liquidity to AMM
-    /// @dev Mints LP tokens proportional to added liquidity
-    function addLiquidity(uint256 yesAmount, uint256 noAmount) external {
-        // Transfer shares from LP
-        yesToken.burn(msg.sender, yesAmount);
-        noToken.burn(msg.sender, noAmount);
-
-        // Update reserves
-        yesReserve += yesAmount;
-        noReserve += noAmount;
-
-        // Mint LP tokens (simplified, use actual LP token in production)
-        // ...
+        emit OrderExecuted(maker, taker, buyYes, size, price);
     }
 
     /// @notice Resolve market
     /// @dev Only oracle can resolve
-    function resolve(Outcome _outcome) external {
-        require(msg.sender == oracle, "Not oracle");
+    function resolve(Outcome _outcome) external onlyOracle {
         require(block.timestamp >= resolutionTimestamp, "Too early");
         require(outcome == Outcome.Unresolved, "Already resolved");
-
         outcome = _outcome;
         emit MarketResolved(_outcome);
     }
@@ -202,23 +189,27 @@ contract BinaryMarket {
             noToken.burn(msg.sender, amount);
             collateral.safeTransfer(msg.sender, amount);
         } else {
-            // Invalid outcome: refund both YES and NO equally
-            // (users can redeem either share for 0.5 collateral)
+            // Invalid outcome: refund both YES and NO equally (0.5 each)
+            // Users can redeem either share for 0.5 collateral
             revert("Invalid outcome - use refund()");
         }
+
+        emit SharesRedeemed(msg.sender, amount);
     }
 }
 ```
 
 **Key Design Decisions:**
 1. **Mint/Burn Pattern:** Users mint YES+NO shares by depositing collateral (always 1:1)
-2. **AMM for Instant Liquidity:** Constant product formula (Uniswap V2 style)
-3. **Order Book for Price Discovery:** Off-chain matching, on-chain settlement (Phase 2b)
-4. **LP Incentives:** LPs earn 0.2% fee on all swaps
+2. **NO AMM:** Pure order book matching (off-chain), settlement on-chain
+3. **Fee Structure:** 0.2% taker fee, 0.1% maker rebate (incentivizes market makers)
+4. **Share Tokens:** YES and NO are standard ERC20 tokens (can be held, transferred, traded)
 
-### 2. Order Book Implementation (Off-Chain Matching)
+---
 
-**Architecture: Hybrid AMM + Order Book**
+### 2. Central Limit Order Book (Off-Chain Matching)
+
+**Architecture: Pure CLOB (Like Polymarket)**
 
 ```
 ┌─────────────────────────────────────────┐
@@ -227,8 +218,17 @@ contract BinaryMarket {
              │
              v
 ┌─────────────────────────────────────────┐
-│ 1. Check Order Book (off-chain)         │
-│    - Matching sell order at $0.60?      │
+│ 1. Submit order to backend (off-chain)  │
+│    - Limit order: Buy YES at $0.60      │
+│    - Market order: Buy YES at best ask  │
+└────────────┬────────────────────────────┘
+             │
+             v
+┌─────────────────────────────────────────┐
+│ 2. Order Book Matching Engine (Redis)   │
+│    - Check for matching sell orders     │
+│    - If match: Execute immediately       │
+│    - If no match: Add to order book     │
 └────────────┬────────────────────────────┘
              │
              v
@@ -240,9 +240,9 @@ contract BinaryMarket {
     │ YES             │ NO
     v                 v
 ┌─────────────┐   ┌─────────────┐
-│ Execute     │   │ Fallback to │
-│ Order Match │   │ AMM Swap    │
-│ (on-chain)  │   │ (on-chain)  │
+│ Execute     │   │ Add to      │
+│ on-chain    │   │ Order Book  │
+│ (relayer)   │   │ (wait)      │
 └─────────────┘   └─────────────┘
 ```
 
@@ -255,178 +255,130 @@ interface Order {
   user: string;
   side: 'buy' | 'sell';
   token: 'YES' | 'NO';
-  price: number; // 0.01 to 0.99
-  size: number;
+  price: number; // 0.01 to 0.99 (e.g., 0.60 = $0.60)
+  size: number; // Number of shares
   timestamp: number;
+  type: 'limit' | 'market';
 }
 
 class OrderBookService {
   private redis: Redis;
 
-  // Place limit order (off-chain)
+  // Place order (off-chain)
   async placeOrder(order: Order): Promise<string> {
-    // Validate price (0.01 - 0.99)
+    // Validate
     if (order.price < 0.01 || order.price > 0.99) {
       throw new Error('Invalid price');
     }
 
-    // Store in Redis sorted set (sorted by price)
-    const key = `orderbook:${marketId}:${order.side}:${order.token}`;
-    await this.redis.zadd(key, order.price, JSON.stringify(order));
-
-    // Attempt to match immediately
-    await this.matchOrders(marketId);
+    if (order.type === 'market') {
+      // Market order: match immediately at best available price
+      await this.executeMarketOrder(order);
+    } else {
+      // Limit order: try to match, or add to book
+      const matched = await this.matchLimitOrder(order);
+      if (!matched) {
+        // Add to order book (sorted by price)
+        const key = `orderbook:${marketId}:${order.side}:${order.token}`;
+        await this.redis.zadd(key, order.price, JSON.stringify(order));
+      }
+    }
 
     return order.id;
   }
 
-  // Match orders (off-chain)
-  async matchOrders(marketId: string): Promise<void> {
-    // Get best bid and ask
-    const bestBid = await this.getBestBid(marketId, 'YES');
-    const bestAsk = await this.getBestAsk(marketId, 'YES');
+  // Match limit order against existing orders
+  async matchLimitOrder(order: Order): Promise<boolean> {
+    const bestCounterOrder = await this.getBestCounterOrder(marketId, order);
 
-    // Match if bid >= ask
-    if (bestBid && bestAsk && bestBid.price >= bestAsk.price) {
-      const matchedSize = Math.min(bestBid.size, bestAsk.size);
-
-      // Execute match on-chain via relayer
-      await this.executeMatch(bestBid, bestAsk, matchedSize);
-
-      // Update order book
-      await this.updateOrders(bestBid, bestAsk, matchedSize);
+    if (bestCounterOrder && this.canMatch(order, bestCounterOrder)) {
+      await this.executeMatch(order, bestCounterOrder);
+      return true;
     }
+
+    return false;
   }
 
-  // Execute matched trade on-chain
-  async executeMatch(bid: Order, ask: Order, size: number): Promise<void> {
-    // Prepare transaction
-    const tx = await binaryMarket.executeMatch(
-      bid.user,
-      ask.user,
-      bid.token === 'YES' ? true : false,
-      size,
-      bid.price
+  // Execute matched trade on-chain via relayer
+  async executeMatch(order1: Order, order2: Order): Promise<void> {
+    const [maker, taker] = order1.timestamp < order2.timestamp
+      ? [order1, order2]
+      : [order2, order1];
+
+    const matchedSize = Math.min(maker.size, taker.size);
+
+    // Call smart contract via relayer
+    const tx = await binaryMarket.executeOrder(
+      maker.user,
+      taker.user,
+      maker.token === 'YES',
+      matchedSize,
+      maker.price * 10000 // Convert to basis points
     );
 
-    // Relayer submits transaction
     await relayer.submit(tx);
+
+    // Update order book (remove or reduce order sizes)
+    await this.updateOrders(maker, taker, matchedSize);
   }
-}
-```
 
-**Smart Contract: Order Settlement**
-
-```solidity
-/// @notice Execute matched order (called by relayer)
-/// @dev Transfers shares between buyer and seller
-function executeMatch(
-    address buyer,
-    address seller,
-    bool isYes,
-    uint256 size,
-    uint256 price // in basis points (6000 = $0.60)
-) external onlyRelayer {
-    // Calculate amounts
-    uint256 buyerCost = (size * price) / 10000;
-    uint256 sellerPayout = buyerCost * (10000 - FEE_BPS) / 10000;
-
-    if (isYes) {
-        // Buyer gets YES, seller gets collateral
-        yesToken.transfer(buyer, size);
-        collateral.transfer(seller, sellerPayout);
-    } else {
-        // Buyer gets NO, seller gets collateral
-        noToken.transfer(buyer, size);
-        collateral.transfer(seller, sellerPayout);
+  // Cancel order
+  async cancelOrder(orderId: string, userId: string): Promise<void> {
+    const order = await this.getOrder(orderId);
+    if (order.user !== userId) {
+      throw new Error('Unauthorized');
     }
 
-    emit OrderExecuted(buyer, seller, isYes, size, price);
+    // Remove from order book
+    const key = `orderbook:${marketId}:${order.side}:${order.token}`;
+    await this.redis.zrem(key, JSON.stringify(order));
+
+    emit('OrderCancelled', { orderId, userId });
+  }
 }
 ```
 
 **Why Off-Chain Order Book?**
-- ✅ **Lower Gas Costs:** Matching happens off-chain, only settlement on-chain
+- ✅ **Lower Gas Costs:** Only settlement on-chain (not every order placement)
 - ✅ **Faster UX:** <500ms order matching vs 3-second block time
 - ✅ **Easier to Iterate:** Can update matching algorithm without contract changes
 - ⚠️ **Centralization Risk:** Relayer can censor orders (mitigate: run multiple relayers)
 
-### 3. Liquidity Provider (LP) System
+---
 
-**LP Token:** `BinaryMarketLP.sol` (ERC20)
+### 3. Market Maker Incentives (No LP Tokens)
 
-```solidity
-/// @notice Add liquidity to market AMM
-/// @param yesAmount Amount of YES shares to add
-/// @param noAmount Amount of NO shares to add
-/// @return lpTokens Amount of LP tokens minted
-function addLiquidity(
-    uint256 yesAmount,
-    uint256 noAmount
-) external returns (uint256 lpTokens) {
-    require(yesAmount > 0 && noAmount > 0, "Invalid amounts");
+**How Market Makers Earn:**
+- **Bid-Ask Spread:** Buy YES at $0.60, sell at $0.62 → $0.02 profit per share
+- **Maker Rebate:** Get 0.1% rebate on matched limit orders (50% of taker fee)
 
-    // Transfer shares from LP
-    yesToken.transferFrom(msg.sender, address(this), yesAmount);
-    noToken.transferFrom(msg.sender, address(this), noAmount);
-
-    // Calculate LP tokens to mint (proportional to share of pool)
-    uint256 totalLPSupply = lpToken.totalSupply();
-    if (totalLPSupply == 0) {
-        // First LP: mint LP tokens = sqrt(yes * no)
-        lpTokens = Math.sqrt(yesAmount * noAmount);
-    } else {
-        // Subsequent LPs: mint proportional to existing pool
-        lpTokens = Math.min(
-            (yesAmount * totalLPSupply) / yesReserve,
-            (noAmount * totalLPSupply) / noReserve
-        );
-    }
-
-    // Update reserves
-    yesReserve += yesAmount;
-    noReserve += noAmount;
-
-    // Mint LP tokens
-    lpToken.mint(msg.sender, lpTokens);
-
-    emit LiquidityAdded(msg.sender, yesAmount, noAmount, lpTokens);
-}
-
-/// @notice Remove liquidity from market AMM
-/// @param lpTokens Amount of LP tokens to burn
-/// @return yesAmount YES shares returned
-/// @return noAmount NO shares returned
-function removeLiquidity(
-    uint256 lpTokens
-) external returns (uint256 yesAmount, uint256 noAmount) {
-    require(lpTokens > 0, "Invalid amount");
-
-    uint256 totalLPSupply = lpToken.totalSupply();
-
-    // Calculate share of reserves
-    yesAmount = (lpTokens * yesReserve) / totalLPSupply;
-    noAmount = (lpTokens * noReserve) / totalLPSupply;
-
-    // Update reserves
-    yesReserve -= yesAmount;
-    noReserve -= noAmount;
-
-    // Burn LP tokens
-    lpToken.burn(msg.sender, lpTokens);
-
-    // Transfer shares to LP
-    yesToken.transfer(msg.sender, yesAmount);
-    noToken.transfer(msg.sender, noAmount);
-
-    emit LiquidityRemoved(msg.sender, yesAmount, noAmount, lpTokens);
-}
+**Incentive Program:**
+```
+Leaderboard:
+Top Market Makers (by volume):
+1. @market_maker_pro - $500K volume - 100% maker rebate (promotion)
+2. @liquidity_king - $300K volume - 75% maker rebate
+3. @spread_master - $150K volume - 50% maker rebate (default)
 ```
 
-**LP Fee Distribution:**
-- **Fee:** 0.2% on all swaps (goes to LPs)
-- **APY Calculation:** `APY = (24h volume * 0.002 * 365) / TVL`
-- **Example:** $10K daily volume, $100K TVL → APY = (10K * 0.002 * 365) / 100K = **7.3%**
+**Market Maker Dashboard:**
+```
+Your Stats (Last 30 Days):
+• Total Volume: $250K
+• Maker Rebates Earned: $125 (0.1% * $250K * 50%)
+• Avg Spread: 1.8% (excellent)
+• Filled Orders: 1,250 / 1,300 (96% fill rate)
+
+Incentive Tier: Silver (50% maker rebate)
+Next Tier: Gold (75% rebate at $300K volume)
+```
+
+**Why No LP Tokens?**
+- **Simpler:** No complex LP token contracts, no impermanent loss
+- **Industry Standard:** Polymarket uses this model, proven to work
+- **Organic Liquidity:** Market makers provide liquidity for profit, not token rewards
+
+---
 
 ### 4. Frontend UX
 
@@ -434,16 +386,21 @@ function removeLiquidity(
 ```
 Create Market:
 ☐ ChallengerMode (You vs Bettors)
-☐ Binary Market (YES/NO trading)
+☑ Binary Market (YES/NO trading, order book)
 
 Selected: Binary Market
 
 Question: "Will Bitcoin reach $100K by Dec 31, 2026?"
 
+Resolution Date: [Dec 31, 2026 23:59 UTC]
+
 Initial Liquidity (Optional):
-YES shares: [1000]
-NO shares: [1000]
-(Creates balanced $0.50/$0.50 market)
+Mint shares to seed order book:
+Amount: [$1000 USDT] → Mints 1000 YES + 1000 NO
+
+Then place initial orders:
+Sell 500 YES @ $0.55 (bid side)
+Sell 500 NO @ $0.46 (ask side)
 
 [Create Market]
 ```
@@ -463,122 +420,170 @@ NO shares: [1000]
 │ $0.60 - 1000      │  $0.64 - 800         │
 │ $0.59 - 750       │  $0.65 - 1200        │
 ├─────────────────────────────────────────┤
-│ Your Order:                              │
-│ Buy [YES ▼] at [$0.60   ] (Limit Order) │
-│ Amount: [100 shares]                     │
-│ Total Cost: $60                          │
+│ Place Order:                             │
+│ Type: [Limit Order ▼] [Market Order]    │
+│ Side: [Buy YES ▼]                        │
+│ Price: [$0.60   ] (if limit)             │
+│ Size: [100 shares]                       │
+│ Total Cost: $60 + $0.12 fee (0.2%)      │
 │                                          │
-│ [Place Limit Order] [Market Order]      │
+│ [Place Order]                            │
 └─────────────────────────────────────────┘
 ```
 
-#### C. LP Dashboard
+**Features:**
+- Real-time order book (WebSocket updates)
+- Limit orders + market orders
+- Fee calculator (0.2% taker, -0.1% maker rebate)
+- Order history (my active orders, filled orders)
+
+#### C. Market Maker Dashboard
 ```
-Your Liquidity Positions:
-1. "Bitcoin $100K?" - $2,500 deposited - APY: 12.3%
-   [Remove Liquidity]
+Your Market Making Stats:
 
-2. "Will Liquid win IEM?" - $500 deposited - APY: 8.1%
-   [Remove Liquidity]
+Markets You're Providing Liquidity In:
+1. "Bitcoin $100K?" - 500 YES @ $0.60 + 500 NO @ $0.41
+   - Volume: $12K (last 7 days)
+   - Rebates Earned: $6
+   - Spread: 2.0%
 
-Total LP Earnings: $42 (last 7 days)
+2. "Will Liquid win IEM?" - 200 YES @ $0.55 + 200 NO @ $0.46
+   - Volume: $3K
+   - Rebates Earned: $1.50
+   - Spread: 1.8%
+
+Total Maker Rebates (30 days): $125
+Your Tier: Silver (50% rebate)
 ```
 
 ---
 
 ## Implementation Phases
 
-### Phase 2a: AMM Only (Month 4-5)
-**Scope:** Binary markets with AMM (no order book yet)
-- Deploy `BinaryMarket.sol` contracts
-- Frontend: Market creation + instant swap UI
-- Backend: Index binary market events
-- **Success:** Users can buy/sell YES/NO via AMM
+### Phase 2a: Binary Markets + Mint/Burn (Month 4-5)
 
-### Phase 2b: Order Book (Month 5-6)
-**Scope:** Add off-chain order book with on-chain settlement
-- Build order book service (Redis + matching engine)
-- Deploy relayer for order execution
-- Frontend: Order book UI + limit orders
-- **Success:** Order book has ≥$5K depth on top markets
+**Scope:** Core binary market functionality (NO order book yet)
 
-### Phase 2c: LP System (Month 6)
-**Scope:** Enable LPs to provide liquidity and earn fees
-- Deploy LP token contracts
-- Frontend: LP dashboard
-- Analytics: LP APY tracking
-- **Success:** ≥20 active LPs
+**Deliverables:**
+- `BinaryMarket.sol` deployed
+- YES/NO share tokens (ERC20)
+- Mint/burn functions working
+- Frontend: Users can mint shares manually
+
+**Success:** Users can mint YES/NO shares by depositing USDT
+
+**Timeline:** 3 weeks
+
+---
+
+### Phase 2b: CLOB + Order Matching (Month 5-6)
+
+**Scope:** Build order book + matching engine
+
+**Deliverables:**
+- Backend order book service (Redis + matching engine)
+- Relayer for on-chain settlement
+- Frontend: Trading interface (order book, limit/market orders)
+- `executeOrder()` function in smart contract
+
+**Success:** Users can place orders, orders match, trades execute on-chain
+
+**Timeline:** 5 weeks
+
+---
+
+### Phase 2c: Market Maker Incentives (Month 6)
+
+**Scope:** Incentive program for market makers
+
+**Deliverables:**
+- Maker rebate system (0.1% rebate)
+- Market maker leaderboard
+- Market maker dashboard (stats, rebates earned)
+
+**Success:** ≥20 active market makers providing liquidity
+
+**Timeline:** 2 weeks
 
 ---
 
 ## Success Metrics (Detailed)
 
-### Phase 2a (AMM Only)
+### Phase 2a (Binary Markets)
 - 20 binary markets created
-- 1,000 trades executed via AMM
-- $50K volume
+- 500 users mint shares
+- $20K TVL (in YES/NO shares)
 
-### Phase 2b (Order Book)
-- 50% of trades via order book (vs 50% AMM)
+### Phase 2b (CLOB)
+- 50% of trades via order book (vs manual mint/burn)
 - Order book depth ≥$5K on top 10 markets
 - <5% failed order rate
+- Order matching latency <500ms (p95)
 
-### Phase 2c (LP System)
-- 20 active LPs
-- $50K LP TVL
-- LP APY ≥15%
+### Phase 2c (Market Makers)
+- 20 active market makers
+- Avg bid-ask spread <2%
+- Market maker volume ≥30% of total volume
 
 ---
 
 ## Risks & Mitigations
 
 ### Risk 1: Low Order Book Liquidity
-**Impact:** Orders don't match, users frustrated, fall back to slow AMM
-**Probability:** High (50%)
+**Impact:** Orders don't match, thin markets, poor UX
+**Probability:** High (60%)
 **Mitigation:**
-- Market makers incentive program (fee rebates)
-- "House" market maker (FusionX provides initial liquidity)
-- Fallback to AMM if no match within 5 seconds
+- Market maker incentive program (maker rebates, leaderboard)
+- "House" market maker (FusionX seeds initial liquidity)
+- Minimum market size requirement ($500 initial liquidity)
 
-### Risk 2: AMM Impermanent Loss for LPs
-**Impact:** LPs lose money, withdraw liquidity
+### Risk 2: Relayer Centralization
+**Impact:** Single point of failure, censorship risk
 **Probability:** Medium (30%)
 **Mitigation:**
-- Educate LPs on IL risk
-- Target markets with balanced YES/NO probability (less IL)
-- Higher fees (0.3% instead of 0.2%) if IL becomes issue
+- Run 3 independent relayers (2/3 consensus required)
+- Open-source relayer code (allow community to run)
+- Phase 4: Fully decentralized order book (zkSync, StarkNet)
 
-### Risk 3: Relayer Centralization
-**Impact:** Single point of failure, censorship risk
+### Risk 3: Market Maker Manipulation
+**Impact:** Wash trading, price manipulation, fake liquidity
 **Probability:** Low (20%)
 **Mitigation:**
-- Run 3 independent relayers (2/3 consensus)
-- Open-source relayer code (allow community to run)
-- Phase 4: Fully decentralized order book (on-chain via L2)
+- Monitor for suspicious patterns (same user on both sides)
+- KYC for large market makers (>$100K volume)
+- Ban manipulative market makers
 
-### Risk 4: Binary Market Spam
-**Impact:** Too many low-quality markets, UX degrades
-**Probability:** Medium (35%)
+### Risk 4: Order Book Spam
+**Impact:** Fake orders clog order book, poor UX
+**Probability:** Low (15%)
 **Mitigation:**
-- Curator reputation system (show dispute rate, volume)
-- Minimum collateral requirement ($500)
-- Admin can delist spam markets
+- Minimum order size ($10)
+- Rate limit (max 10 orders per minute per user)
+- Require collateral deposit for limit orders
 
 ---
 
 ## Open Questions
 
-1. **Order Book Relayer:** Single centralized relayer OR multiple decentralized relayers?
+1. **Relayer Architecture:** Single centralized OR multiple decentralized?
    - **Decision Needed By:** Apr 15
    - **Owner:** CTO + DeFi Engineer
+   - **Recommendation:** Start with 1 centralized, add 2 more by Month 6
 
-2. **LP Fee Rate:** 0.2% OR 0.3%?
+2. **Maker Rebate %:** 0.1% (50% of taker fee) OR 0.15% (75%)?
    - **Decision Needed By:** Apr 20
    - **Owner:** PM + CFO
+   - **Recommendation:** 0.1% (standard industry rate)
 
-3. **Minimum Market Liquidity:** $100 OR $500 minimum initial liquidity?
+3. **Minimum Market Size:** $500 OR $1,000 initial liquidity?
    - **Decision Needed By:** Apr 25
    - **Owner:** PM
+   - **Recommendation:** $500 (lower barrier for curators)
+
+4. **Order Book Data:** Store in Redis only OR also PostgreSQL?
+   - **Decision Needed By:** Apr 15
+   - **Owner:** CTO
+   - **Recommendation:** Redis for real-time, PostgreSQL for history/analytics
 
 ---
 
@@ -586,17 +591,16 @@ Total LP Earnings: $42 (last 7 days)
 
 | Week | Milestone | Owner |
 |------|-----------|-------|
-| 1-2 (Apr 1-14) | Binary market contracts deployed | SC Dev |
-| 3-4 (Apr 15-28) | AMM swap UI built | FE Team |
-| 4-5 (Apr 22-May 5) | Order book service built | BE Team |
-| 6 (May 6-12) | Relayer + on-chain settlement | SC Dev + BE |
-| 7 (May 13-19) | Order book UI built | FE Team |
-| 8 (May 20-26) | LP system deployed | SC Dev |
-| 9 (May 27-Jun 2) | LP dashboard UI | FE Team |
-| 10 (Jun 3-30) | Testing, bug fixes, marketing push | Team |
+| 1-3 (Apr 1-21) | Binary market contracts deployed + tested | SC Dev |
+| 2-4 (Apr 8-28) | Mint/burn UI built | FE Team |
+| 4-6 (Apr 22-May 12) | Order book service built (Redis) | BE Team |
+| 6-8 (May 6-26) | Relayer + on-chain settlement | SC Dev + BE |
+| 7-9 (May 13-30) | Trading interface UI | FE Team |
+| 9-10 (May 27-Jun 16) | Market maker incentives + dashboard | BE + FE |
+| 10 (Jun 17-30) | Testing, bug fixes, marketing push | Team |
 
 **Target Launch:** June 30, 2026
 
 ---
 
-**END OF PRD - PHASE 2**
+**END OF PRD - PHASE 2 (CLOB-ONLY)**

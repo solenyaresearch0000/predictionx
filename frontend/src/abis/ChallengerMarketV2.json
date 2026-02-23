@@ -6,6 +6,19 @@
   },
   {
     "type": "function",
+    "name": "DISPUTE_WINDOW",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "MAX_ODDS",
     "inputs": [],
     "outputs": [
@@ -71,6 +84,13 @@
   },
   {
     "type": "function",
+    "name": "approvePayout",
+    "inputs": [],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "cancel",
     "inputs": [],
     "outputs": [],
@@ -112,6 +132,32 @@
   {
     "type": "function",
     "name": "creatorFeeRate",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "dispute",
+    "inputs": [
+      {
+        "name": "reason",
+        "type": "string",
+        "internalType": "string"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "endTime",
     "inputs": [],
     "outputs": [
       {
@@ -248,6 +294,16 @@
         "name": "feeRecipient_",
         "type": "address",
         "internalType": "address"
+      },
+      {
+        "name": "startTime_",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "endTime_",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "outputs": [],
@@ -314,6 +370,19 @@
   },
   {
     "type": "function",
+    "name": "rejectPayout",
+    "inputs": [
+      {
+        "name": "reason",
+        "type": "string",
+        "internalType": "string"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "remainingCapacity",
     "inputs": [],
     "outputs": [
@@ -337,6 +406,32 @@
     ],
     "outputs": [],
     "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "resolvedAt",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "startTime",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -495,6 +590,25 @@
   },
   {
     "type": "event",
+    "name": "MarketDisputed",
+    "inputs": [
+      {
+        "name": "disputer",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "reason",
+        "type": "string",
+        "indexed": false,
+        "internalType": "string"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "MarketResolved",
     "inputs": [
       {
@@ -502,6 +616,25 @@
         "type": "uint8",
         "indexed": true,
         "internalType": "enum IChallengerMarketV2.Outcome"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "PayoutApproved",
+    "inputs": [],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "PayoutRejected",
+    "inputs": [
+      {
+        "name": "reason",
+        "type": "string",
+        "indexed": false,
+        "internalType": "string"
       }
     ],
     "anonymous": false
@@ -524,6 +657,11 @@
       }
     ],
     "anonymous": false
+  },
+  {
+    "type": "error",
+    "name": "DisputeWindowClosed",
+    "inputs": []
   },
   {
     "type": "error",
@@ -558,6 +696,26 @@
   },
   {
     "type": "error",
+    "name": "InvalidState",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "InvalidTime",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "MarketEnded",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "MarketNotApproved",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "MarketNotCancelled",
     "inputs": []
   },
@@ -569,6 +727,16 @@
   {
     "type": "error",
     "name": "MarketNotResolved",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "MarketNotStarted",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "NotABettor",
     "inputs": []
   },
   {

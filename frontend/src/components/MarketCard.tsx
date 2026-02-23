@@ -28,10 +28,17 @@ export function MarketCard({
   const isOpen = state === MarketState.Open
   const isResolved = state === MarketState.Resolved
   const isCancelled = state === MarketState.Cancelled
+  const isPendingApproval = state === MarketState.PendingApproval
+  const isApproved = state === MarketState.Approved
+  const isRejected = state === MarketState.Rejected
 
   const pool = totalPool || 0n
-  const capacityUsed = collateral && remainingCapacity !== undefined
-    ? Number(collateral - remainingCapacity) / Number(collateral) * 100
+  // Max capacity = collateral / odds; capacity used = (max - remaining) / max
+  const maxCapacity = collateral && odds && odds > 0n
+    ? Number(collateral) * 1e18 / Number(odds)
+    : 0
+  const capacityUsed = maxCapacity > 0 && remainingCapacity !== undefined
+    ? (maxCapacity - Number(remainingCapacity)) / maxCapacity * 100
     : 0
 
   if (!address) {
@@ -49,14 +56,28 @@ export function MarketCard({
           className={`px-2 py-1 rounded text-xs font-medium ${
             isOpen
               ? 'bg-[var(--fusionx-success)]/20 text-[var(--fusionx-success)]'
-              : isResolved
+              : isApproved || isResolved
               ? 'bg-blue-500/20 text-blue-400'
-              : isCancelled
+              : isPendingApproval
+              ? 'bg-yellow-500/20 text-yellow-400'
+              : isCancelled || isRejected
               ? 'bg-red-500/20 text-red-400'
               : 'bg-gray-500/20 text-gray-400'
           }`}
         >
-          {isOpen ? 'Open' : isResolved ? 'Resolved' : isCancelled ? 'Cancelled' : 'Settled'}
+          {isOpen
+            ? 'Open'
+            : isPendingApproval
+            ? 'Pending Approval'
+            : isApproved
+            ? 'Approved'
+            : isRejected
+            ? 'Rejected'
+            : isResolved
+            ? 'Resolved'
+            : isCancelled
+            ? 'Cancelled'
+            : 'Settled'}
         </span>
         {odds && (
           <span className="text-sm font-medium text-[var(--fusionx-primary)]">
@@ -80,19 +101,19 @@ export function MarketCard({
         <div className="p-2 bg-[var(--fusionx-bg-input)] rounded-lg">
           <p className="text-xs text-[var(--fusionx-text-secondary)]">Pool</p>
           <p className="text-sm font-medium">
-            {formatUnits(pool, 18).slice(0, 8)}
+            {parseFloat(formatUnits(pool, 18)).toFixed(2)}
           </p>
         </div>
         <div className="p-2 bg-[var(--fusionx-bg-input)] rounded-lg">
           <p className="text-xs text-[var(--fusionx-text-secondary)]">Collateral</p>
           <p className="text-sm font-medium text-[var(--fusionx-primary)]">
-            {formatUnits(collateral || 0n, 18).slice(0, 8)}
+            {parseFloat(formatUnits(collateral || 0n, 18)).toFixed(2)}
           </p>
         </div>
         <div className="p-2 bg-[var(--fusionx-bg-input)] rounded-lg">
           <p className="text-xs text-[var(--fusionx-text-secondary)]">Challenges</p>
           <p className="text-sm font-medium text-[var(--fusionx-danger)]">
-            {formatUnits(totalBets || 0n, 18).slice(0, 8)}
+            {parseFloat(formatUnits(totalBets || 0n, 18)).toFixed(2)}
           </p>
         </div>
       </div>

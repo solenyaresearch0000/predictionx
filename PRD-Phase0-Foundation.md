@@ -28,6 +28,7 @@ FusionX cannot launch open beta with real user funds without:
 ## Success Criteria
 
 ### Must-Have (P0)
+- [ ] **Architecture decisions finalized** (backend framework, database, API design)
 - [ ] Smart contract security audit completed by reputable firm (Trail of Bits, OpenZeppelin, Spearbit)
 - [ ] Zero critical or high-severity vulnerabilities unresolved
 - [ ] Backend indexer syncing blockchain events with <5 second lag
@@ -62,6 +63,201 @@ FusionX cannot launch open beta with real user funds without:
 ---
 
 ## Technical Specification
+
+### 0. Architecture Decisions (PREREQUISITE)
+
+**Priority:** P0 - Must complete BEFORE backend development starts
+
+**Decision Timeline:** All decisions due by Feb 18, 2026
+
+#### Decision 1: Backend Framework
+
+**Options:**
+- **Node.js + TypeScript + NestJS** ✅ RECOMMENDED
+  - Team already familiar with TypeScript (React background)
+  - Large ecosystem, fast development
+  - NestJS provides structure (modules, DI, built-in testing)
+
+- **Go + Gin/Echo**
+  - Better performance, but team learning curve
+  - Slower development velocity
+
+- **Python + FastAPI**
+  - Good for ML/analytics, but performance concerns
+
+**Recommendation:** Node.js + TypeScript + NestJS
+- Best fit for team skillset
+- Fast iteration (critical for startup)
+- Can add Go microservices later for hot paths
+
+**Decision Deadline:** Feb 15, 2026 | **Owner:** CTO
+
+---
+
+#### Decision 2: Database Strategy
+
+**Current State:** User mentioned MongoDB + DynamoDB in use
+
+**Options:**
+- **A. Keep MongoDB + DynamoDB**
+  - MongoDB: Markets, bets, user data
+  - DynamoDB: Event logs (high write throughput)
+  - ❌ Two databases = more complexity + higher costs
+
+- **B. Consolidate to PostgreSQL** ✅ RECOMMENDED
+  - Single database for all data
+  - JSONB columns for flexible schema
+  - Proven performance for read-heavy workloads
+  - Lower costs, simpler to manage
+
+- **C. PostgreSQL + Redis only**
+  - PostgreSQL: Primary database
+  - Redis: Caching + pub/sub + sessions
+  - ✅ Simple, cost-effective
+
+**Recommendation:** Consolidate to PostgreSQL + Redis
+- Reduce complexity (one primary DB instead of two)
+- Lower costs (~$40/month vs ~$70/month)
+- Team likely familiar with PostgreSQL
+- Can always add specialized DBs later (TimescaleDB, ClickHouse)
+
+**Decision Deadline:** Feb 18, 2026 | **Owner:** CTO
+
+---
+
+#### Decision 3: ORM/Query Builder
+
+**Options:**
+- **Prisma** ✅ RECOMMENDED
+  - Type-safe queries (catches errors at compile time)
+  - Auto-generated TypeScript types
+  - Best developer experience
+
+- **TypeORM**
+  - More mature, larger community
+  - Active Record pattern
+
+- **Drizzle**
+  - Lightweight, SQL-first
+  - Growing community
+
+**Recommendation:** Prisma
+- Best TypeScript DX
+- Type safety catches bugs early
+- Auto-migration generation
+
+**Decision Deadline:** Feb 18, 2026 | **Owner:** CTO
+
+---
+
+#### Decision 4: API Architecture
+
+**Options:**
+- **REST** ✅ RECOMMENDED for MVP
+  - Simple, well-understood
+  - Easy to debug
+  - Good for CRUD operations
+
+- **GraphQL**
+  - Flexible queries, but over-engineering for MVP
+  - Adds complexity
+
+- **gRPC**
+  - High performance for internal services
+  - Overkill for MVP
+
+**Recommendation:** REST for MVP
+- Ship fast, iterate quickly
+- Can add GraphQL layer later if needed
+- Frontend team familiar with REST
+
+**Decision Deadline:** Feb 15, 2026 | **Owner:** CTO
+
+---
+
+#### Decision 5: Monolith vs Microservices
+
+**Options:**
+- **Modular Monolith** ✅ RECOMMENDED
+  - Single deployment
+  - Modules: Indexer, Admin, Curator, Analytics
+  - ✅ Faster development
+  - ✅ Easier debugging (single codebase)
+  - ✅ Lower operational complexity
+
+- **Microservices**
+  - Separate services for each module
+  - ❌ Distributed debugging nightmares
+  - ❌ Network overhead
+  - ❌ Overkill for 6-person team
+
+**Recommendation:** Modular Monolith
+- "3-person team running microservices is distributed monolith with extra network hops" (backend engineering best practice)
+- Extract services later when scaling needs justify it
+
+**Decision Deadline:** Feb 15, 2026 | **Owner:** CTO
+
+---
+
+#### Decision 6: Analytics Tool
+
+**Options:**
+- **Mixpanel** (SaaS, paid)
+  - ✅ Fast setup (<1 day)
+  - ✅ Powerful funnels, cohorts, retention
+  - ❌ Cost: $25-100/month depending on volume
+
+- **PostHog** (Self-hosted, free)
+  - ✅ Full control, no data sharing
+  - ✅ Open source
+  - ❌ Complex setup (requires DevOps time)
+  - ❌ Maintenance overhead
+
+- **Custom** (PostgreSQL + Metabase)
+  - ✅ Maximum flexibility
+  - ❌ Highest engineering cost
+
+**Recommendation:** Mixpanel for MVP → PostHog later
+- Ship fast with Mixpanel ($25/month)
+- Migrate to PostHog when budget allows (Month 6+)
+
+**Decision Deadline:** Feb 20, 2026 | **Owner:** CTO + PM
+
+---
+
+**Architecture Decision Record (ADR)**
+
+Once decisions are made, document in `/docs/adr/001-backend-architecture.md`:
+
+```markdown
+# ADR 001: Backend Architecture
+
+## Status: Accepted
+
+## Context
+FusionX needs a backend to replace RPC-only architecture for better UX and analytics.
+
+## Decision
+- **Framework:** Node.js + TypeScript + NestJS
+- **Database:** PostgreSQL + Redis
+- **ORM:** Prisma
+- **API:** REST
+- **Architecture:** Modular Monolith
+- **Analytics:** Mixpanel (MVP) → PostHog (later)
+
+## Rationale
+- Team skillset (TypeScript familiar)
+- Fast iteration (startup speed)
+- Simple, cost-effective
+- Can scale later
+
+## Consequences
+- Single deployment (easier ops)
+- PostgreSQL as single source of truth
+- May need Go services later for CPU-intensive tasks
+```
+
+---
 
 ### 1. Smart Contract Audit
 

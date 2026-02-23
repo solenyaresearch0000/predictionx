@@ -78,6 +78,154 @@ FusionX has contracts and backend infrastructure, but **no way for curators to c
 
 ## Technical Specification
 
+### 0. Bettor Frontend UI (`fusionx.xyz`)
+
+**CRITICAL:** This is the primary user-facing interface. Without this, users cannot place bets!
+
+**Tech Stack:** React 19 + Vite + Sequence SDK + TailwindCSS + shadcn/ui
+
+**Pages:**
+
+#### A. Homepage / Market Discovery
+```
+┌─────────────────────────────────────────────────┐
+│ FusionX - Esports Prediction Markets            │
+│ [Connect Wallet]                    [@username ▼]│
+├─────────────────────────────────────────────────┤
+│ Featured Markets                                 │
+│                                                  │
+│ 🔥 "Will Team Liquid win IEM Katowice?"         │
+│    Created by @esports_king                      │
+│    Odds: 1.5x challenger | Pool: $2,340          │
+│    [View Market]                                 │
+│                                                  │
+│ 🎮 "G2 vs FaZe - Map 1 Winner?"                 │
+│    Created by @bet_master                        │
+│    Odds: 2.0x challenger | Pool: $1,120          │
+│    [View Market]                                 │
+├─────────────────────────────────────────────────┤
+│ Browse by Category:                              │
+│ [All] [CS:GO] [Dota 2] [League] [Valorant]      │
+│                                                  │
+│ Sort by: [Newest ▼]                              │
+└─────────────────────────────────────────────────┘
+```
+
+**Features:**
+- Market cards with preview (statement, curator, odds, pool size)
+- Filter by category (CS:GO, Dota 2, League, Valorant)
+- Sort options (newest, ending soon, highest volume, best odds)
+- Search bar (search market titles/creators)
+- Wallet connection (Sequence SDK)
+
+#### B. Market Detail Page
+```
+┌─────────────────────────────────────────────────┐
+│ Will Team Liquid win IEM Katowice 2026?         │
+│ Created by @esports_king • Event: Mar 25, 14:00 │
+├─────────────────────────────────────────────────┤
+│ CREATOR POSITION              │ CHALLENGER ODDS  │
+│ Team Liquid WINS              │ 1.5x payout      │
+│ Collateral: $1,000            │ if Liquid LOSES  │
+├─────────────────────────────────────────────────┤
+│ Current Pool: $2,340 (47 bets)                   │
+│ Time Remaining: 12 days 8 hours                  │
+├─────────────────────────────────────────────────┤
+│ PLACE YOUR BET                                   │
+│                                                  │
+│ Bet Amount (USDT):                               │
+│ [___________] [$50] [$100] [$250] [Max]          │
+│                                                  │
+│ Your Potential Payout: $150 (1.5x)               │
+│ Platform Fee (2%): $3                            │
+│ Net Payout: $147                                 │
+│                                                  │
+│ [Place Bet] [Cancel]                             │
+├─────────────────────────────────────────────────┤
+│ Recent Bets (47 total):                          │
+│ • 0x1234...5678 bet $100 • 2 hours ago           │
+│ • 0xabcd...ef01 bet $50 • 5 hours ago            │
+└─────────────────────────────────────────────────┘
+```
+
+**Features:**
+- Market info (creator, event details, countdown timer)
+- Bet placement form
+  - Amount input with quick buttons ($50, $100, $250, Max)
+  - Live payout calculator (updates as user types)
+  - Fee breakdown (platform fee, net payout)
+- Transaction flow: Approve USDT (if first time) → Place bet
+- Recent bets feed (privacy: truncated addresses)
+- Market resolution info (evidence requirements, dispute period)
+
+#### C. User Dashboard (My Bets)
+```
+┌─────────────────────────────────────────────────┐
+│ My Dashboard                     [@username ▼]   │
+├─────────────────────────────────────────────────┤
+│ Portfolio Summary                                │
+│ • Total Bets Placed: 12                          │
+│ • Active Bets: $450 across 5 markets             │
+│ • Claimable Winnings: $320                       │
+│ • Total Volume: $1,200                           │
+├─────────────────────────────────────────────────┤
+│ Active Bets (5)                                  │
+│                                                  │
+│ 1. "Liquid wins IEM?" - $100 bet                 │
+│    Status: Live • Ends in 8 days                 │
+│    Potential Payout: $150                        │
+│                                                  │
+│ 2. "G2 vs FaZe?" - $50 bet                       │
+│    Status: Pending Admin Approval                │
+│    Potential Payout: $100                        │
+│    [View] [Dispute]                              │
+├─────────────────────────────────────────────────┤
+│ Claimable Winnings (2)                           │
+│                                                  │
+│ 1. "NaVi wins DreamHack?" - Won! $120            │
+│    [Claim Now]                                   │
+└─────────────────────────────────────────────────┘
+```
+
+**Features:**
+- Portfolio summary (total bets, active bets, claimable winnings)
+- Active bets list with status (Live, Pending Approval, Resolved)
+- One-click claim winnings
+- Dispute flow (flag incorrect resolutions)
+- Transaction history
+
+#### D. Wallet Connection (Sequence SDK)
+- Email/social login (Google, Apple)
+- Embedded wallet (no extension needed)
+- Testnet faucet (100 USDT for first-time users)
+- Gas sponsorship (all transactions sponsored)
+- Balance display
+
+**User Flow: First Bet**
+```
+1. User lands on homepage (not connected)
+2. Clicks "Connect Wallet" → Sequence modal
+3. Signs in with email → Wallet created
+4. Gets 100 USDT (testnet faucet)
+5. Browses markets → Clicks "View Market"
+6. Enters bet amount ($50)
+7. Clicks "Place Bet"
+8. Sequence SDK: Approve USDT + PlaceBet() (gas sponsored)
+9. Bet confirmed → User sees success toast
+10. Redirected to "My Dashboard"
+```
+
+**Success Criteria:**
+- [ ] Time to first bet <30 seconds (p95)
+- [ ] Wallet connection works (Sequence SDK)
+- [ ] Market discovery functional (browse, filter, search)
+- [ ] Bet placement works end-to-end
+- [ ] Claim winnings works
+- [ ] Dispute flow works
+- [ ] Mobile responsive
+
+---
+
 ### 1. Admin Panel (Subdomain: `admin.fusionx.xyz`)
 
 **Tech Stack:** React 19 + Vite + Sequence SDK + TailwindCSS + shadcn/ui

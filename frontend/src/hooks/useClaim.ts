@@ -19,7 +19,6 @@ export function useClaim(marketAddress: Address | undefined) {
       address: marketAddress,
       abi: challengerMarketV2Abi,
       functionName: 'claim',
-      gas: 200_000n,
     })
   }
 
@@ -30,6 +29,64 @@ export function useClaim(marketAddress: Address | undefined) {
     isConfirmed,
     claimError,
     isLoading: isClaiming || isConfirming,
+  }
+}
+
+export function useWithdrawPlatformFees(marketAddress: Address | undefined) {
+  const {
+    writeContract: withdraw,
+    data: withdrawHash,
+    isPending: isWithdrawing,
+    error: withdrawError,
+  } = useWriteContract()
+
+  const { isLoading: isConfirming, isSuccess: isConfirmed } =
+    useWaitForTransactionReceipt({ hash: withdrawHash })
+
+  const handleWithdraw = async () => {
+    if (!marketAddress) return
+    withdraw({
+      address: marketAddress,
+      abi: challengerMarketV2Abi,
+      functionName: 'withdrawPlatformFees',
+    })
+  }
+
+  return {
+    withdrawPlatformFees: handleWithdraw,
+    isWithdrawing,
+    isConfirming,
+    isConfirmed,
+    withdrawError,
+  }
+}
+
+export function useWithdrawCreatorFees(marketAddress: Address | undefined) {
+  const {
+    writeContract: withdraw,
+    data: withdrawHash,
+    isPending: isWithdrawing,
+    error: withdrawError,
+  } = useWriteContract()
+
+  const { isLoading: isConfirming, isSuccess: isConfirmed } =
+    useWaitForTransactionReceipt({ hash: withdrawHash })
+
+  const handleWithdraw = async () => {
+    if (!marketAddress) return
+    withdraw({
+      address: marketAddress,
+      abi: challengerMarketV2Abi,
+      functionName: 'withdrawCreatorFees',
+    })
+  }
+
+  return {
+    withdrawCreatorFees: handleWithdraw,
+    isWithdrawing,
+    isConfirming,
+    isConfirmed,
+    withdrawError,
   }
 }
 
@@ -50,7 +107,6 @@ export function useRefund(marketAddress: Address | undefined) {
       address: marketAddress,
       abi: challengerMarketV2Abi,
       functionName: 'refund',
-      gas: 200_000n,
     })
   }
 

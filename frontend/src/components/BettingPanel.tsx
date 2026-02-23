@@ -14,15 +14,18 @@ export function BettingPanel({ market, onBetPlaced }: BettingPanelProps) {
   const [step, setStep] = useState<'input' | 'approve' | 'bet'>('input')
 
   const {
+    balance,
     needsApproval,
     approve,
     isApproving,
     isApproveConfirming,
     isApproveConfirmed,
+    approveError,
     placeBet,
     isBetting,
     isBetConfirming,
     isBetConfirmed,
+    betError,
     isLoading,
     refetchAllowance,
   } = usePlaceBet(market.address, market.token)
@@ -35,6 +38,9 @@ export function BettingPanel({ market, onBetPlaced }: BettingPanelProps) {
 
   // Check if amount exceeds capacity
   const exceedsCapacity = amountBigInt > market.remainingCapacity
+
+  // Check if user has enough balance
+  const insufficientBalance = amountBigInt > 0n && balance !== undefined && amountBigInt > balance
 
   // Reset after successful bet
   useEffect(() => {
@@ -55,7 +61,7 @@ export function BettingPanel({ market, onBetPlaced }: BettingPanelProps) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!amountBigInt || exceedsCapacity) return
+    if (!amountBigInt || exceedsCapacity || insufficientBalance) return
 
     if (needsApproval(amountBigInt)) {
       setStep('approve')
@@ -67,6 +73,12 @@ export function BettingPanel({ market, onBetPlaced }: BettingPanelProps) {
   }
 
   const handlePlaceBet = async () => {
+    // Re-check allowance before betting in case it's stale
+    if (needsApproval(amountBigInt)) {
+      setStep('approve')
+      await approve(amountBigInt)
+      return
+    }
     await placeBet(amountBigInt)
   }
 
@@ -80,9 +92,16 @@ export function BettingPanel({ market, onBetPlaced }: BettingPanelProps) {
       {/* Amount Input */}
       <form onSubmit={handleSubmit}>
         <div className="mb-4">
-          <label className="block text-sm text-[var(--fusionx-text-secondary)] mb-2">
-            Challenge Amount
-          </label>
+          <div className="flex justify-between items-center mb-2">
+            <label className="text-sm text-[var(--fusionx-text-secondary)]">
+              Challenge Amount
+            </label>
+            {balance !== undefined && (
+              <span className="text-xs text-[var(--fusionx-text-secondary)]">
+                Balance: {parseFloat(formatUnits(balance, 18)).toLocaleString(undefined, { maximumFractionDigits: 2 })} USDT
+              </span>
+            )}
+          </div>
           <div className="relative">
             <input
               type="number"
@@ -103,6 +122,11 @@ export function BettingPanel({ market, onBetPlaced }: BettingPanelProps) {
           {exceedsCapacity && (
             <p className="text-xs text-[var(--fusionx-danger)] mt-1">
               Exceeds remaining capacity
+            </p>
+          )}
+          {insufficientBalance && (
+            <p className="text-xs text-[var(--fusionx-danger)] mt-1">
+              Insufficient USDT balance. Use the faucet on the home page to get test tokens.
             </p>
           )}
         </div>
@@ -131,35 +155,49 @@ export function BettingPanel({ market, onBetPlaced }: BettingPanelProps) {
             Connect wallet to challenge
           </p>
         ) : step === 'approve' ? (
-          <button
-            type="button"
-            disabled={isApproving || isApproveConfirming}
-            onClick={() => approve(amountBigInt)}
-            className="w-full py-3 bg-[var(--fusionx-primary)] hover:bg-[var(--fusionx-primary-hover)] text-black font-semibold rounded-lg transition-colors disabled:opacity-50"
-          >
-            {isApproving
-              ? 'Approving...'
-              : isApproveConfirming
-              ? 'Confirming...'
-              : 'Approve USDT'}
-          </button>
+          <div className="space-y-2">
+            <button
+              type="button"
+              disabled={isApproving || isApproveConfirming}
+              onClick={() => approve(amountBigInt)}
+              className="w-full py-3 bg-[var(--fusionx-primary)] hover:bg-[var(--fusionx-primary-hover)] text-black font-semibold rounded-lg transition-colors disabled:opacity-50"
+            >
+              {isApproving
+                ? 'Approving USDT Spend...'
+                : isApproveConfirming
+                ? 'Confirming Approval...'
+                : 'Approve USDT Spend'}
+            </button>
+            {approveError && (
+              <p className="text-xs text-[var(--fusionx-danger)] text-center">
+                Approval failed: {(approveError as Error).message?.slice(0, 150)}
+              </p>
+            )}
+          </div>
         ) : step === 'bet' ? (
-          <button
-            type="button"
-            disabled={isBetting || isBetConfirming}
-            onClick={handlePlaceBet}
-            className="w-full py-3 bg-[var(--fusionx-danger)] hover:opacity-90 text-white font-semibold rounded-lg transition-colors disabled:opacity-50"
-          >
-            {isBetting
-              ? 'Placing Challenge...'
-              : isBetConfirming
-              ? 'Confirming...'
-              : 'Confirm Challenge'}
-          </button>
+          <div className="space-y-2">
+            <button
+              type="button"
+              disabled={isBetting || isBetConfirming || insufficientBalance}
+              onClick={handlePlaceBet}
+              className="w-full py-3 bg-[var(--fusionx-danger)] hover:opacity-90 text-white font-semibold rounded-lg transition-colors disabled:opacity-50"
+            >
+              {isBetting
+                ? 'Placing Challenge...'
+                : isBetConfirming
+                ? 'Confirming...'
+                : 'Confirm Challenge'}
+            </button>
+            {betError && (
+              <p className="text-xs text-[var(--fusionx-danger)] text-center">
+                Challenge failed: {(betError as Error).message?.slice(0, 150)}
+              </p>
+            )}
+          </div>
         ) : (
           <button
             type="submit"
-            disabled={!amountBigInt || exceedsCapacity || isLoading}
+            disabled={!amountBigInt || exceedsCapacity || insufficientBalance || isLoading}
             className="w-full py-3 bg-[var(--fusionx-danger)] hover:opacity-90 text-white font-semibold rounded-lg transition-colors disabled:opacity-50"
           >
             Challenge

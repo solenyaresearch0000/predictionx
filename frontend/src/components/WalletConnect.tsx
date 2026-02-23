@@ -1,4 +1,4 @@
-import { useAccount, useDisconnect, useChainId } from 'wagmi'
+import { useAccount, useDisconnect, useChainId, useSwitchChain } from 'wagmi'
 import { useOpenConnectModal, useSignInEmail } from '@0xsequence/connect'
 import { bscTestnet } from 'wagmi/chains'
 import { isEmbeddedWalletEnabled, isSocialLoginEnabled } from '../config/sequence'
@@ -9,32 +9,41 @@ export function WalletConnect() {
   const { setOpenConnectModal } = useOpenConnectModal()
   const chainId = useChainId()
   const email = useSignInEmail() // Get email if logged in via social
+  const { switchChain, isPending: isSwitching } = useSwitchChain()
 
   const isWrongNetwork = isConnected && chainId !== bscTestnet.id
+
+  const handleSwitchNetwork = () => {
+    switchChain({ chainId: bscTestnet.id })
+  }
 
   if (isConnected) {
     return (
       <div className="flex items-center gap-2">
         {isWrongNetwork && (
-          <span className="px-2 py-1 bg-red-500/20 text-red-400 rounded text-xs hidden sm:block">
-            Wrong Network
-          </span>
+          <button
+            onClick={handleSwitchNetwork}
+            disabled={isSwitching}
+            className="px-2 py-1 bg-red-500/20 text-red-400 hover:bg-red-500/30 border border-red-500/40 rounded text-xs transition-colors disabled:opacity-50 hidden sm:block"
+          >
+            {isSwitching ? 'Switching...' : 'Switch to BNB Testnet'}
+          </button>
         )}
-        <div className="flex items-center gap-1.5 px-2 py-1.5 bg-[var(--fusionx-bg-input)] rounded-lg">
-          {/* Connection type indicator */}
-          {email && (
-            <span className="w-2 h-2 bg-green-500 rounded-full" title="Social Login" />
-          )}
-          <span className="text-xs font-mono">
+        <div className="flex items-center gap-1">
+          <span className="flex items-center gap-1.5 px-2 py-1.5 bg-[var(--fusionx-bg-input)] rounded-l-lg text-xs font-mono text-[var(--fusionx-text)]">
+            {email && (
+              <span className="w-2 h-2 bg-green-500 rounded-full" title="Social Login" />
+            )}
             {address?.slice(0, 6)}...{address?.slice(-4)}
           </span>
+          <button
+            onClick={() => disconnect()}
+            title="Disconnect Wallet"
+            className="flex items-center px-2 py-1.5 bg-red-500/20 hover:bg-red-500/40 text-red-400 rounded-r-lg transition-colors text-xs font-medium"
+          >
+            ✕
+          </button>
         </div>
-        <button
-          onClick={() => disconnect()}
-          className="px-2 py-1.5 bg-[var(--fusionx-bg-input)] hover:bg-[var(--fusionx-border)] rounded-lg text-xs transition-colors hidden sm:block"
-        >
-          Disconnect
-        </button>
       </div>
     )
   }

@@ -24,6 +24,10 @@ contract ChallengerMarketV2 is IChallengerMarketV2, Initializable, ReentrancyGua
     uint256 public constant MIN_ODDS = 1.01e18;
     uint256 public constant MAX_ODDS = 100e18;
 
+    /// @notice Window after resolution during which bettors can dispute
+    /// @dev DEACTIVATED — dispute() function exists on-chain but is not called by frontend in this version
+    uint256 public constant DISPUTE_WINDOW = 4 hours;
+
     // ============ Storage ============
 
     /// @notice Market creator who stakes collateral
@@ -65,7 +69,7 @@ contract ChallengerMarketV2 is IChallengerMarketV2, Initializable, ReentrancyGua
     /// @notice User bets: user => amount
     mapping(address => uint256) private _bets;
 
-    /// @notice Tracks if user has claimed
+    /// @notice Tracks if user has claimed or refunded
     mapping(address => bool) public hasClaimed;
 
     /// @notice Accumulated platform fees
@@ -74,8 +78,17 @@ contract ChallengerMarketV2 is IChallengerMarketV2, Initializable, ReentrancyGua
     /// @notice Accumulated creator fees
     uint256 public accumulatedCreatorFees;
 
-    /// @notice Reserved for future upgrades
-    uint256[42] private __gap;
+    /// @notice Timestamp when market was resolved (PendingApproval set)
+    uint256 public override resolvedAt;
+
+    /// @notice Timestamp when betting opens (0 = immediate)
+    uint256 public override startTime;
+
+    /// @notice Timestamp when betting closes (0 = no deadline)
+    uint256 public override endTime;
+
+    /// @notice Reserved for future upgrades (was 42, reduced by 3 for resolvedAt/startTime/endTime)
+    uint256[39] private __gap;
 
     // ============ Modifiers ============
 
@@ -84,13 +97,14 @@ contract ChallengerMarketV2 is IChallengerMarketV2, Initializable, ReentrancyGua
         _;
     }
 
-    modifier onlyResolved() {
-        if (state != State.Resolved) revert MarketNotResolved();
+    /// @dev Accepts both Approved (new flow) and Resolved (legacy pre-upgrade markets)
+    modifier onlyApproved() {
+        if (state != State.Approved && state != State.Resolved) revert MarketNotApproved();
         _;
     }
 
-    modifier onlyCancelled() {
-        if (state != State.Cancelled) revert MarketNotCancelled();
+    modifier onlyCancelledOrRejected() {
+        if (state != State.Cancelled && state != State.Rejected) revert MarketNotCancelled();
         _;
     }
 
@@ -107,14 +121,8 @@ contract ChallengerMarketV2 is IChallengerMarketV2, Initializable, ReentrancyGua
     }
 
     /// @notice Initialize the market
-    /// @param creator_ Market creator
-    /// @param token_ Payment token
-    /// @param statement_ Market statement
-    /// @param collateral_ Creator's collateral
-    /// @param odds_ Static odds for challengers
-    /// @param platformFeeRate_ Platform fee rate
-    /// @param creatorFeeRate_ Creator fee rate
-    /// @param feeRecipient_ Fee recipient address
+    /// @param startTime_ Unix timestamp when betting opens (0 = immediately)
+    /// @param endTime_   Unix timestamp when betting closes (0 = no deadline)
     function initialize(
         address creator_,
         address token_,
@@ -123,13 +131,20 @@ contract ChallengerMarketV2 is IChallengerMarketV2, Initializable, ReentrancyGua
         uint256 odds_,
         uint256 platformFeeRate_,
         uint256 creatorFeeRate_,
-        address feeRecipient_
+        address feeRecipient_,
+        uint256 startTime_,
+        uint256 endTime_
     ) external initializer {
         if (creator_ == address(0)) revert InvalidAddress();
         if (token_ == address(0)) revert InvalidAddress();
         if (feeRecipient_ == address(0)) revert InvalidAddress();
         if (collateral_ == 0) revert InvalidAmount();
         if (odds_ < MIN_ODDS || odds_ > MAX_ODDS) revert InvalidOdds();
+
+        // Validate timestamps: endTime must be in the future if set;
+        // if both set, startTime must be before endTime
+        if (endTime_ > 0 && endTime_ <= block.timestamp) revert InvalidTime();
+        if (startTime_ > 0 && endTime_ > 0 && startTime_ >= endTime_) revert InvalidTime();
 
         creator = creator_;
         _token = IERC20(token_);
@@ -140,6 +155,8 @@ contract ChallengerMarketV2 is IChallengerMarketV2, Initializable, ReentrancyGua
         platformFeeRate = platformFeeRate_;
         creatorFeeRate = creatorFeeRate_;
         feeRecipient = feeRecipient_;
+        startTime = startTime_;
+        endTime = endTime_;
         state = State.Open;
         outcome = Outcome.None;
     }
@@ -170,17 +187,17 @@ contract ChallengerMarketV2 is IChallengerMarketV2, Initializable, ReentrancyGua
     }
 
     /// @notice Calculate claimable amount for a user
+    /// @dev Works for both Approved (new) and Resolved (legacy) states
     function getClaimableAmount(address user) public view override returns (uint256) {
-        if (state != State.Resolved || hasClaimed[user]) return 0;
+        if ((state != State.Approved && state != State.Resolved) || hasClaimed[user]) return 0;
 
         if (outcome == Outcome.ChallengersWin) {
-            // Challengers win — fixed odds payout
             uint256 userBet = _bets[user];
             if (userBet == 0) {
                 // Creator gets remaining pool after challenger payouts
                 if (user == creator) {
-                    uint256 grossPayout = (totalBets * odds) / WAD;
-                    uint256 remaining = totalPool() - grossPayout;
+                    uint256 totalGross = (totalBets * odds) / WAD;
+                    uint256 remaining = totalPool() - totalGross;
                     return remaining;
                 }
                 return 0;
@@ -190,13 +207,11 @@ contract ChallengerMarketV2 is IChallengerMarketV2, Initializable, ReentrancyGua
             uint256 fee = (profit * platformFeeRate) / WAD;
             return grossPayout - fee;
         } else if (outcome == Outcome.CreatorWins) {
-            // Creator wins — keeps collateral + challenger bets minus fees
             if (user == creator) {
                 uint256 platformFee = (totalBets * platformFeeRate) / WAD;
                 uint256 creatorFee_ = (totalBets * creatorFeeRate) / WAD;
                 return collateral + totalBets - platformFee - creatorFee_;
             }
-            // Challengers lose everything
             return 0;
         }
 
@@ -208,37 +223,36 @@ contract ChallengerMarketV2 is IChallengerMarketV2, Initializable, ReentrancyGua
     /// @notice Place a challenger bet
     function placeBet(uint256 amount) external override nonReentrant onlyOpen {
         if (amount == 0) revert InvalidAmount();
+        if (startTime > 0 && block.timestamp < startTime) revert MarketNotStarted();
+        if (endTime > 0 && block.timestamp > endTime) revert MarketEnded();
 
-        // Check capacity
         uint256 potentialPayout = (amount * odds) / WAD;
         uint256 currentLiability = (totalBets * odds) / WAD;
         if (currentLiability + potentialPayout > collateral) {
             revert ExceedsCapacity(remainingCapacity());
         }
 
-        // Update state (Checks-Effects-Interactions)
         _bets[msg.sender] += amount;
         totalBets += amount;
 
         emit BetPlaced(msg.sender, amount);
 
-        // Transfer tokens
         _token.safeTransferFrom(msg.sender, address(this), amount);
     }
 
-    /// @notice Resolve the market
+    /// @notice Resolve the market — sets PendingApproval, starts dispute window and timelock
     function resolve(Outcome _outcome) external override onlyFactory onlyOpen {
         if (_outcome == Outcome.None) revert InvalidAmount();
 
         outcome = _outcome;
-        state = State.Resolved;
+        state = State.PendingApproval;
+        resolvedAt = block.timestamp;
 
-        // Calculate fees
+        // Calculate fees at resolve time
         if (_outcome == Outcome.CreatorWins) {
             accumulatedPlatformFees = (totalBets * platformFeeRate) / WAD;
             accumulatedCreatorFees = (totalBets * creatorFeeRate) / WAD;
         } else {
-            // Challengers win — fee on profit
             uint256 grossPayout = (totalBets * odds) / WAD;
             uint256 profit = grossPayout - totalBets;
             accumulatedPlatformFees = (profit * platformFeeRate) / WAD;
@@ -248,8 +262,36 @@ contract ChallengerMarketV2 is IChallengerMarketV2, Initializable, ReentrancyGua
         emit MarketResolved(_outcome);
     }
 
-    /// @notice Claim winnings
-    function claim() external override nonReentrant onlyResolved {
+    /// @notice Admin approves payout — transitions PendingApproval or Disputed → Approved
+    /// @dev Called only by factory after timelock check
+    function approvePayout() external override onlyFactory {
+        if (state != State.PendingApproval && state != State.Disputed) revert InvalidState();
+        state = State.Approved;
+        emit PayoutApproved();
+    }
+
+    /// @notice Bettor raises a dispute during the 4-hour dispute window
+    /// @dev Only callable by bettors (must have placed a bet) while in PendingApproval
+    function dispute(string calldata reason) external override {
+        if (state != State.PendingApproval) revert InvalidState();
+        if (block.timestamp > resolvedAt + DISPUTE_WINDOW) revert DisputeWindowClosed();
+        if (_bets[msg.sender] == 0) revert NotABettor();
+
+        state = State.Disputed;
+
+        emit MarketDisputed(msg.sender, reason);
+    }
+
+    /// @notice Admin rejects payout — transitions PendingApproval or Disputed → Rejected
+    /// @dev No timelock: admin must be able to protect users immediately
+    function rejectPayout(string calldata reason) external override onlyFactory {
+        if (state != State.PendingApproval && state != State.Disputed) revert InvalidState();
+        state = State.Rejected;
+        emit PayoutRejected(reason);
+    }
+
+    /// @notice Claim winnings after payout approval
+    function claim() external override nonReentrant onlyApproved {
         if (hasClaimed[msg.sender]) revert NothingToClaim();
 
         uint256 payout = getClaimableAmount(msg.sender);
@@ -268,18 +310,16 @@ contract ChallengerMarketV2 is IChallengerMarketV2, Initializable, ReentrancyGua
         emit MarketCancelled();
     }
 
-    /// @notice Refund after cancellation
-    function refund() external override nonReentrant onlyCancelled {
+    /// @notice Refund after cancellation or rejection
+    function refund() external override nonReentrant onlyCancelledOrRejected {
         if (hasClaimed[msg.sender]) revert NothingToRefund();
 
         uint256 refundAmount = 0;
 
-        // Creator gets collateral back
         if (msg.sender == creator) {
             refundAmount = collateral;
         }
 
-        // Add user's bet
         refundAmount += _bets[msg.sender];
 
         if (refundAmount == 0) revert NothingToRefund();
@@ -291,25 +331,37 @@ contract ChallengerMarketV2 is IChallengerMarketV2, Initializable, ReentrancyGua
         _token.safeTransfer(msg.sender, refundAmount);
     }
 
-    /// @notice Withdraw platform fees
+    /// @notice Withdraw platform fees (only after Approved or legacy Resolved)
+    /// @dev Allows feeRecipient directly, or factory owner (fees routed to factory's current feeRecipient)
     function withdrawPlatformFees() external nonReentrant {
-        if (msg.sender != feeRecipient) revert Unauthorized();
-        if (state != State.Resolved) revert MarketNotResolved();
+        if (state != State.Approved && state != State.Resolved) revert MarketNotApproved();
+
+        address recipient;
+        if (msg.sender == feeRecipient) {
+            recipient = feeRecipient;
+        } else {
+            // Allow factory owner to withdraw — fees go to factory's current feeRecipient
+            (bool ok, bytes memory data) = factory.staticcall(abi.encodeWithSignature("owner()"));
+            if (!ok || abi.decode(data, (address)) != msg.sender) revert Unauthorized();
+            (bool ok2, bytes memory data2) = factory.staticcall(abi.encodeWithSignature("feeRecipient()"));
+            if (!ok2) revert Unauthorized();
+            recipient = abi.decode(data2, (address));
+        }
 
         uint256 fees = accumulatedPlatformFees;
         if (fees == 0) revert InvalidAmount();
 
         accumulatedPlatformFees = 0;
 
-        emit FeesWithdrawn(feeRecipient, fees);
+        emit FeesWithdrawn(recipient, fees);
 
-        _token.safeTransfer(feeRecipient, fees);
+        _token.safeTransfer(recipient, fees);
     }
 
-    /// @notice Withdraw creator fees
+    /// @notice Withdraw creator fees (only after Approved or legacy Resolved)
     function withdrawCreatorFees() external nonReentrant {
         if (msg.sender != creator) revert Unauthorized();
-        if (state != State.Resolved) revert MarketNotResolved();
+        if (state != State.Approved && state != State.Resolved) revert MarketNotApproved();
 
         uint256 fees = accumulatedCreatorFees;
         if (fees == 0) revert InvalidAmount();

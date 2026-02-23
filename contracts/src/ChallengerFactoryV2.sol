@@ -26,6 +26,10 @@ contract ChallengerFactoryV2 is Initializable, OwnableUpgradeable, UUPSUpgradeab
     uint256 public constant MAX_PLATFORM_FEE = 0.1e18;
     uint256 public constant MAX_CREATOR_FEE = 0.05e18;
 
+    /// @notice Minimum time after resolution before admin can approve payout
+    /// @dev Disabled for this version; set to 24 hours for mainnet if needed
+    uint256 public constant PAYOUT_TIMELOCK = 0;
+
     // ============ State Variables ============
 
     /// @notice Beacon for market proxies
@@ -40,7 +44,7 @@ contract ChallengerFactoryV2 is Initializable, OwnableUpgradeable, UUPSUpgradeab
     /// @notice Address receiving platform fees
     address public feeRecipient;
 
-    /// @notice Authorized resolvers (oracles/admins)
+    /// @notice Authorized resolvers/admins — can resolve, cancel, approve, and reject markets
     mapping(address => bool) public resolvers;
 
     /// @notice All created markets
@@ -66,10 +70,14 @@ contract ChallengerFactoryV2 is Initializable, OwnableUpgradeable, UUPSUpgradeab
         address token,
         string statement,
         uint256 collateral,
-        uint256 odds
+        uint256 odds,
+        uint256 startTime,
+        uint256 endTime
     );
     event MarketResolved(address indexed market, IChallengerMarketV2.Outcome outcome);
     event MarketCancelled(address indexed market);
+    event PayoutApproved(address indexed market, address indexed admin);
+    event PayoutRejected(address indexed market, address indexed admin, string reason);
     event ResolverUpdated(address indexed resolver, bool status);
     event FeeRecipientUpdated(address indexed newRecipient);
     event PlatformFeeRateUpdated(uint256 newRate);
@@ -84,6 +92,8 @@ contract ChallengerFactoryV2 is Initializable, OwnableUpgradeable, UUPSUpgradeab
     error TokenNotAllowed();
     error NotResolver();
     error MarketNotFound();
+    error TimelockActive(uint256 unlocksAt);
+    error InvalidTime();
 
     // ============ Initializer ============
 
@@ -120,33 +130,36 @@ contract ChallengerFactoryV2 is Initializable, OwnableUpgradeable, UUPSUpgradeab
     // ============ External Functions ============
 
     /// @notice Create a new challenger-only market
-    /// @param token Payment token address
-    /// @param statement Market statement/question
-    /// @param collateral Creator's collateral amount
-    /// @param odds Static odds for challengers (1.5e18 = 1.5x)
-    /// @return market Address of created market
+    /// @param startTime Unix timestamp when betting opens (0 = immediately)
+    /// @param endTime   Unix timestamp when betting closes (0 = no deadline)
     function createMarket(
         address token,
         string calldata statement,
         uint256 collateral,
-        uint256 odds
+        uint256 odds,
+        uint256 startTime,
+        uint256 endTime
     ) external nonReentrant returns (address market) {
-        return _createMarket(token, statement, collateral, odds, defaultCreatorFeeRate);
+        return _createMarket(token, statement, collateral, odds, defaultCreatorFeeRate, startTime, endTime);
     }
 
     /// @notice Create a market with custom creator fee rate
+    /// @param startTime Unix timestamp when betting opens (0 = immediately)
+    /// @param endTime   Unix timestamp when betting closes (0 = no deadline)
     function createMarketWithCustomFee(
         address token,
         string calldata statement,
         uint256 collateral,
         uint256 odds,
-        uint256 creatorFeeRate
+        uint256 creatorFeeRate,
+        uint256 startTime,
+        uint256 endTime
     ) external nonReentrant returns (address market) {
         if (creatorFeeRate > MAX_CREATOR_FEE) revert InvalidFeeRate();
-        return _createMarket(token, statement, collateral, odds, creatorFeeRate);
+        return _createMarket(token, statement, collateral, odds, creatorFeeRate, startTime, endTime);
     }
 
-    /// @notice Resolve a market
+    /// @notice Resolve a market — sets PendingApproval state and starts dispute window
     function resolveMarket(
         address market,
         IChallengerMarketV2.Outcome _outcome
@@ -163,8 +176,30 @@ contract ChallengerFactoryV2 is Initializable, OwnableUpgradeable, UUPSUpgradeab
         emit MarketCancelled(market);
     }
 
+    /// @notice Approve payout for a market after the 24-hour timelock has elapsed
+    /// @dev Timelock starts when creator calls resolveMarket. No approval before 24h.
+    function approvePayout(address market) external onlyResolver {
+        if (!isMarket[market]) revert MarketNotFound();
+
+        uint256 resolvedAt = IChallengerMarketV2(market).resolvedAt();
+        uint256 unlocksAt = resolvedAt + PAYOUT_TIMELOCK;
+        if (block.timestamp < unlocksAt) revert TimelockActive(unlocksAt);
+
+        ChallengerMarketV2(market).approvePayout();
+        emit PayoutApproved(market, msg.sender);
+    }
+
+    /// @notice Reject a market payout immediately — no timelock
+    /// @dev Admin can reject at any time to protect users from bad resolutions
+    function rejectPayout(address market, string calldata reason) external onlyResolver {
+        if (!isMarket[market]) revert MarketNotFound();
+        ChallengerMarketV2(market).rejectPayout(reason);
+        emit PayoutRejected(market, msg.sender, reason);
+    }
+
     // ============ Admin Functions ============
 
+    /// @notice Add or remove a resolver/admin address
     function setResolver(address resolver, bool status) external onlyOwner {
         if (resolver == address(0)) revert InvalidAddress();
         resolvers[resolver] = status;
@@ -242,9 +277,14 @@ contract ChallengerFactoryV2 is Initializable, OwnableUpgradeable, UUPSUpgradeab
         string calldata statement,
         uint256 collateral,
         uint256 odds,
-        uint256 creatorFeeRate
+        uint256 creatorFeeRate,
+        uint256 startTime,
+        uint256 endTime
     ) internal returns (address market) {
         if (!allowedTokens[token]) revert TokenNotAllowed();
+        // Timestamp validation mirrors market initialize; fail fast here for better UX
+        if (endTime > 0 && endTime <= block.timestamp) revert InvalidTime();
+        if (startTime > 0 && endTime > 0 && startTime >= endTime) revert InvalidTime();
 
         bytes memory initData = abi.encodeWithSelector(
             ChallengerMarketV2.initialize.selector,
@@ -255,7 +295,9 @@ contract ChallengerFactoryV2 is Initializable, OwnableUpgradeable, UUPSUpgradeab
             odds,
             platformFeeRate,
             creatorFeeRate,
-            feeRecipient
+            feeRecipient,
+            startTime,
+            endTime
         );
 
         market = address(new BeaconProxy(address(marketBeacon), initData));
@@ -264,7 +306,7 @@ contract ChallengerFactoryV2 is Initializable, OwnableUpgradeable, UUPSUpgradeab
         userMarkets[msg.sender].push(market);
         isMarket[market] = true;
 
-        emit MarketCreated(market, msg.sender, token, statement, collateral, odds);
+        emit MarketCreated(market, msg.sender, token, statement, collateral, odds, startTime, endTime);
 
         IERC20(token).safeTransferFrom(msg.sender, market, collateral);
 

@@ -49,7 +49,9 @@ export function useCreateMarket() {
   const { isLoading: isCreateConfirming, isSuccess: isCreateConfirmed } =
     useWaitForTransactionReceipt({ hash: createHash })
 
-  const handleApprove = async (amount: bigint, tokenAddress?: Address) => {
+  const MAX_UINT256 = 2n ** 256n - 1n
+
+  const handleApprove = async (_amount: bigint, tokenAddress?: Address) => {
     if (!hasValidFactory) {
       console.error('Factory address not available. effectiveFactoryAddress=', effectiveFactoryAddress)
       return
@@ -59,13 +61,12 @@ export function useCreateMarket() {
       console.error('Token address not available. token=', token)
       return
     }
-    console.log('Approving', amount.toString(), 'to factory', effectiveFactoryAddress, 'for token', token)
+    console.log('Approving max spend to factory', effectiveFactoryAddress, 'for token', token)
     approve({
       address: token,
       abi: erc20Abi,
       functionName: 'approve',
-      args: [effectiveFactoryAddress, amount],
-      gas: 100_000n,
+      args: [effectiveFactoryAddress, MAX_UINT256],
     })
   }
 
@@ -73,20 +74,20 @@ export function useCreateMarket() {
     token: Address,
     statement: string,
     collateral: bigint,
-    odds: bigint
+    odds: bigint,
+    startTime: bigint,
+    endTime: bigint
   ) => {
     if (!hasValidFactory) {
       console.error('Factory address not available. effectiveFactoryAddress=', effectiveFactoryAddress)
       return
     }
     console.log('Creating market on factory', effectiveFactoryAddress, 'with token', token)
-    // V2 uses challenger-only model with single odds parameter
     createMarket({
       address: effectiveFactoryAddress,
       abi: challengerFactoryV2Abi,
       functionName: 'createMarket',
-      args: [token, statement, collateral, odds],
-      gas: 500_000n,
+      args: [token, statement, collateral, odds, startTime, endTime],
     })
   }
 
@@ -111,8 +112,9 @@ export function useCreateMarket() {
     isApproveConfirming,
     isApproveConfirmed,
     approveError,
-    // Create market
+    // Create market (token, statement, collateral, odds, startTime, endTime)
     createMarket: handleCreateMarket,
+    createHash,
     isCreating,
     isCreateConfirming,
     isCreateConfirmed,

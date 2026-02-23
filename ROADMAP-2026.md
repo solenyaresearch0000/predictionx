@@ -67,10 +67,11 @@
 **Goal:** Eliminate technical debt and security risks BEFORE building features.
 
 **Key Deliverables:**
-1. Smart contract security audit ($40K, OpenZeppelin)
-2. Backend MVP (Node.js + PostgreSQL + Redis)
-3. Analytics infrastructure (Mixpanel)
-4. Admin payout approval mechanism (multisig + timelock)
+1. **Architecture decisions** (backend framework, database, API design) - DUE FEB 18
+2. Smart contract security audit ($40K, OpenZeppelin)
+3. Backend MVP (Node.js + PostgreSQL + Redis)
+4. Analytics infrastructure (Mixpanel)
+5. Admin payout approval mechanism (multisig + timelock)
 
 **Success Criteria:**
 - ✅ Audit completed, 0 unresolved Critical/High issues
@@ -91,28 +92,35 @@
 **Goal:** Ship admin panel + curator flow with 50 curators and 2,000 bettors.
 
 **Key Features:**
-1. **Admin Panel** (`admin.fusionx.xyz`)
+1. **Bettor Frontend UI** (`fusionx.xyz`) - MOST CRITICAL
+   - Homepage / market discovery (browse, filter, search)
+   - Market detail page (view odds, place bets)
+   - User dashboard (my bets, claimable winnings)
+   - Wallet connection (Sequence SDK - email/social login)
+   - Bet placement flow (approve USDT → place bet)
+   - Claim winnings flow
+   - Dispute flow
+
+2. **Admin Panel** (`admin.fusionx.xyz`)
    - Template management
    - Payout approval dashboard (3/5 multisig, 24h timelock)
    - Curator management (approve/ban)
    - Dispute resolution
    - Analytics dashboard
 
-2. **Curator Interface** (`fusionx.xyz/curate`)
+3. **Curator Interface** (`fusionx.xyz/curate`)
    - Browse + select templates
    - Market creation wizard
    - Resolve markets (submit outcome for admin approval)
    - Earnings dashboard (revenue share tracking)
 
-3. **Backend Services**
+4. **Backend Services**
    - Event indexer (blockchain → PostgreSQL)
    - Admin API + curator API
    - Redis caching (10s TTL)
 
-4. **Smart Contract Updates**
-   - Payout approval state machine (PendingApproval → Approved)
-   - Dispute mechanism (bettors can flag markets)
-   - Curator whitelist (only approved curators can create)
+4. **Smart Contract Updates** (Phase 0 already completed admin payout approval)
+   - Curator whitelist (only approved curators can create markets)
 
 **Success Metrics:**
 - 50 active curators (≥1 market/week)
@@ -134,27 +142,31 @@
 
 **Goal:** Add binary outcome markets with order book to attract prediction market power users.
 
+**Architecture:** CLOB-only (Central Limit Order Book) - **NO AMM, NO LP pools**
+
 **Key Features:**
 1. **Binary Outcome Markets**
    - YES/NO share tokens (ERC20)
    - Mint/burn pattern (1 YES + 1 NO = $1 collateral)
-   - AMM for instant swaps (Uniswap V2 constant product)
+   - Pure order book trading (like Polymarket)
 
-2. **Order Book** (Off-Chain Matching)
-   - Redis-backed order book
+2. **Central Limit Order Book (CLOB)**
+   - Redis-backed order book (off-chain)
    - Off-chain matching engine (<500ms latency)
    - On-chain settlement via relayer
    - Limit orders + market orders
+   - NO AMM fallback
 
-3. **Liquidity Provider System**
-   - LP tokens (provide liquidity, earn fees)
-   - 0.2% fee on all swaps
-   - Target LP APY: 15%
+3. **Market Maker Incentives** (No LP Tokens)
+   - 0.2% taker fee, 0.1% maker rebate
+   - Market maker leaderboard
+   - Fee rebate program (up to 100% for top MMs)
+   - Earn bid-ask spread + rebates
 
 **Implementation Sub-Phases:**
-- **2a (Apr-May):** AMM Only
-- **2b (May-Jun):** Order Book
-- **2c (Jun):** LP System
+- **2a (Apr-May):** Binary Markets + Mint/Burn
+- **2b (May-Jun):** CLOB + Order Matching
+- **2c (Jun):** Market Maker Incentives
 
 **Success Metrics:**
 - 200 active curators (↑ 4x)
@@ -162,7 +174,8 @@
 - $200,000 TVL (↑ 4x)
 - Order book depth ≥$5K on top 10 markets
 - <5% failed trade rate
-- 20 active LPs
+- 20 active market makers (placing limit orders)
+- Avg bid-ask spread <2%
 
 **Budget:** $120K (infra $10K, marketing $20K, team $75K, contingency $15K)
 
@@ -283,17 +296,32 @@
 ## Open Questions (Decisions Needed)
 
 ### Phase 0
-1. **Audit Firm:** OpenZeppelin ($40K, 4 weeks) OR Trail of Bits ($50K, 5 weeks)?
+1. **Backend Framework:** Node.js + NestJS OR Go OR Python?
+   - **Decision By:** Feb 15
+   - **Owner:** CTO
+   - **Recommendation:** Node.js + TypeScript + NestJS (team skillset, fast iteration)
+
+2. **Database Strategy:** Keep MongoDB + DynamoDB OR consolidate to PostgreSQL?
+   - **Decision By:** Feb 18
+   - **Owner:** CTO
+   - **Recommendation:** Consolidate to PostgreSQL + Redis (simpler, lower cost)
+
+3. **API Architecture:** REST OR GraphQL OR gRPC?
+   - **Decision By:** Feb 15
+   - **Owner:** CTO
+   - **Recommendation:** REST for MVP (simple, fast to implement)
+
+4. **Monolith vs Microservices:** Modular monolith OR microservices?
+   - **Decision By:** Feb 15
+   - **Owner:** CTO
+   - **Recommendation:** Modular monolith (6-person team, ship fast)
+
+5. **Audit Firm:** OpenZeppelin ($40K, 4 weeks) OR Trail of Bits ($50K, 5 weeks)?
    - **Decision By:** Feb 15
    - **Owner:** CTO + SC Dev
    - **Recommendation:** OpenZeppelin (best balance of cost/quality/speed)
 
-2. **Database Consolidation:** Stick with MongoDB + DynamoDB OR consolidate to PostgreSQL?
-   - **Decision By:** Feb 18
-   - **Owner:** CTO
-   - **Recommendation:** Consolidate to PostgreSQL (simpler, less tech debt)
-
-3. **Analytics Tool:** Mixpanel (paid) OR PostHog (self-hosted free)?
+6. **Analytics Tool:** Mixpanel (paid) OR PostHog (self-hosted free)?
    - **Decision By:** Feb 20
    - **Owner:** CTO + PM
    - **Recommendation:** Mixpanel for MVP (ship fast), migrate later
@@ -353,12 +381,16 @@
 
 ### Immediate (This Week)
 1. ✅ Roadmap design complete
-2. ✅ PRDs created for all 3 phases
+2. ✅ PRDs created for all 3 phases (including Bettor UI + Architecture Decisions)
 3. ✅ GitLab milestones and epic issues created
-4. [ ] **Decision:** Select audit firm (OpenZeppelin recommended)
-5. [ ] **Decision:** Database architecture (consolidate to PostgreSQL?)
-6. [ ] Code freeze for audit prep (smart contracts)
-7. [ ] Pre-launch outreach to 100 esports influencers (CMO)
+4. [ ] **DECISION (FEB 15):** Backend framework (Node.js + NestJS recommended)
+5. [ ] **DECISION (FEB 15):** API architecture (REST recommended)
+6. [ ] **DECISION (FEB 15):** Monolith vs microservices (modular monolith recommended)
+7. [ ] **DECISION (FEB 15):** Select audit firm (OpenZeppelin recommended)
+8. [ ] **DECISION (FEB 18):** Database strategy (PostgreSQL + Redis recommended)
+9. [ ] **DECISION (FEB 20):** Analytics tool (Mixpanel for MVP)
+10. [ ] Code freeze for audit prep (smart contracts)
+11. [ ] Pre-launch outreach to 100 esports influencers (CMO)
 
 ### Next Week (Feb 20-26)
 1. [ ] Audit materials prepared and sent
