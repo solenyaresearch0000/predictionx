@@ -596,7 +596,7 @@ export function MarketPage() {
                     <span className="text-[var(--fusionx-text-secondary)]">Platform Fees</span>
                     <span className="text-[var(--fusionx-text)]">{parseFloat(formatUnits(market.accumulatedPlatformFees, 18)).toFixed(2)} USDT</span>
                   </div>
-                  {isFeeRecipient ? (
+                  {(isFeeRecipient || isAdmin) ? (
                     <>
                       <button
                         onClick={() => withdrawPlatformFees()}
@@ -608,7 +608,7 @@ export function MarketPage() {
                       {platformFeeError && (
                         <p className="mt-1 text-xs text-red-400">
                           {(platformFeeError as Error).message?.includes('Unauthorized')
-                            ? 'Only the fee recipient can withdraw platform fees'
+                            ? 'Only the fee recipient or admin can withdraw platform fees'
                             : (platformFeeError as Error).message?.slice(0, 150) || 'Transaction failed'}
                         </p>
                       )}

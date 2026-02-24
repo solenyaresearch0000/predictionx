@@ -332,7 +332,7 @@ contract ChallengerMarketV2 is IChallengerMarketV2, Initializable, ReentrancyGua
     }
 
     /// @notice Withdraw platform fees (only after Approved or legacy Resolved)
-    /// @dev Allows feeRecipient directly, or factory owner (fees routed to factory's current feeRecipient)
+    /// @dev Allows feeRecipient directly, factory owner, or factory resolvers (fees routed to factory's current feeRecipient)
     function withdrawPlatformFees() external nonReentrant {
         if (state != State.Approved && state != State.Resolved) revert MarketNotApproved();
 
@@ -340,12 +340,22 @@ contract ChallengerMarketV2 is IChallengerMarketV2, Initializable, ReentrancyGua
         if (msg.sender == feeRecipient) {
             recipient = feeRecipient;
         } else {
-            // Allow factory owner to withdraw — fees go to factory's current feeRecipient
-            (bool ok, bytes memory data) = factory.staticcall(abi.encodeWithSignature("owner()"));
-            if (!ok || abi.decode(data, (address)) != msg.sender) revert Unauthorized();
-            (bool ok2, bytes memory data2) = factory.staticcall(abi.encodeWithSignature("feeRecipient()"));
-            if (!ok2) revert Unauthorized();
-            recipient = abi.decode(data2, (address));
+            // Check if caller is factory owner
+            (bool okOwner, bytes memory ownerData) = factory.staticcall(abi.encodeWithSignature("owner()"));
+            bool isOwner = okOwner && abi.decode(ownerData, (address)) == msg.sender;
+
+            if (!isOwner) {
+                // Check if caller is a factory resolver
+                (bool okResolver, bytes memory resolverData) = factory.staticcall(
+                    abi.encodeWithSignature("resolvers(address)", msg.sender)
+                );
+                if (!okResolver || !abi.decode(resolverData, (bool))) revert Unauthorized();
+            }
+
+            // Route fees to factory's current feeRecipient
+            (bool okFee, bytes memory feeData) = factory.staticcall(abi.encodeWithSignature("feeRecipient()"));
+            if (!okFee) revert Unauthorized();
+            recipient = abi.decode(feeData, (address));
         }
 
         uint256 fees = accumulatedPlatformFees;

@@ -57,6 +57,7 @@ UPDATES-*.md
 contracts/SECURITY_AUDIT.md
 Challenger Mode/
 challenger_mode/
+GIT-BUNDLE-TRANSFER.md
 
 # Local Netlify folder
 .netlify

@@ -7,7 +7,7 @@ Operational security playbook for code delivery and contract deployment.
 ## Table of Contents
 
 1. [Deployment Model](#deployment-model)
-2. [GPG Setup (Fedora 42)](#gpg-setup-fedora-42)
+2. [GPG Setup (Fedora](#gpg-setup-fedora)
 3. [SSH Keys via TPM](#ssh-keys-via-tpm)
 4. [Air-Gapped Code Transfer](#air-gapped-code-transfer)
 5. [Push VM Firewall](#push-vm-firewall)
@@ -30,14 +30,14 @@ The testnet script is for fast iteration. The mainnet script is ready but dorman
 
 ---
 
-## GPG Setup (Fedora 42)
+## GPG Setup (Fedora)
 
 GPG is used to sign git bundles so the push VM can verify the code came from you.
 
 ### 1. Install and configure
 
 ```bash
-# Fedora 42 has gnupg2 by default, verify:
+# Fedora has gnupg2 by default, verify:
 gpg --version
 
 # If missing:
@@ -73,7 +73,7 @@ gpg --armor --export your.email@example.com > ~/fusionx-gpg-pubkey.asc
 Transfer `fusionx-gpg-pubkey.asc` to the push VM (via USB alongside bundles, or once during initial setup):
 
 ```bash
-# On the push VM (Fedora 42):
+# On the push VM (Fedora):
 gpg --import fusionx-gpg-pubkey.asc
 
 # Mark it as trusted (otherwise gpg --verify warns about unknown trust)
@@ -110,7 +110,7 @@ gpgconf --kill gpg-agent  # restart agent to pick up change
 Your friend's guide is solid. The only Fedora-specific adjustment:
 
 ```bash
-# Fedora 42 packages:
+# Fedora packages:
 sudo dnf install tpm2-tools tpm2-pkcs11 tpm2-pkcs11-tools
 
 # The PKCS#11 library path on Fedora is:
@@ -153,7 +153,7 @@ gpg --armor --detach-sign /tmp/fusionx.bundle.sha256
 #   fusionx.bundle.sha256.asc
 ```
 
-### On the push VM (Fedora 42):
+### On the push VM:
 
 ```bash
 # Mount USB read-only
@@ -185,7 +185,6 @@ sudo shred -vfz -n 3 /dev/sdX  # entire device, not partition
 
 ## Push VM Firewall
 
-Since you're on Qubes OS with a Fedora 42 AppVM, you have two options. The simplest is `firewalld` which Fedora ships by default.
 
 ### Option A: firewalld (simplest on Fedora)
 
@@ -219,30 +218,6 @@ sudo firewall-cmd --reload
 sudo firewall-cmd --zone=drop --list-all
 ```
 
-### Option B: Qubes firewall (even better)
-
-Since you're on Qubes, the **best** approach is to set the firewall at the Qubes level, not inside the VM. This is enforced by the hypervisor and can't be bypassed even if the VM is compromised:
-
-1. Open **Qubes Manager** (or `qvm-firewall`)
-2. Select your push VM AppVM
-3. Set firewall rules:
-
-```bash
-# CLI equivalent:
-qvm-firewall <push-vm-name> reset
-qvm-firewall <push-vm-name> del --rule-no 0  # remove default allow
-qvm-firewall <push-vm-name> add accept dsthost=gitlab.com dstports=22 proto=tcp
-qvm-firewall <push-vm-name> add accept dsthost=gitlab.com dstports=443 proto=tcp
-qvm-firewall <push-vm-name> add drop  # default deny everything else
-```
-
-**Option B is strictly superior** — the firewall is enforced by dom0/sys-firewall, outside the VM's trust boundary. Even if someone gets root in the push VM, they cannot change these rules.
-
-### Recommendation
-
-Use **both**. Qubes firewall as the primary enforcement, firewalld inside the VM as defense-in-depth. Belt and suspenders.
-
----
 
 ## Smart Contract Deployment
 
