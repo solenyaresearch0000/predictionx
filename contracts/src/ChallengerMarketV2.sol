@@ -1,11 +1,18 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.24;
+pragma solidity 0.8.24;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {IChallengerMarketV2} from "./interfaces/IChallengerMarketV2.sol";
+
+/// @dev Minimal interface for querying factory state from market contracts
+interface IFactoryView {
+    function owner() external view returns (address);
+    function resolvers(address) external view returns (bool);
+    function feeRecipient() external view returns (address);
+}
 
 /// @title ChallengerMarketV2
 /// @author FusionX Team
@@ -25,7 +32,7 @@ contract ChallengerMarketV2 is IChallengerMarketV2, Initializable, ReentrancyGua
     uint256 public constant MAX_ODDS = 100e18;
 
     /// @notice Window after resolution during which bettors can dispute
-    /// @dev DEACTIVATED — dispute() function exists on-chain but is not called by frontend in this version
+    /// @dev Reserved for mainnet — dispute() will be re-added with onlyFactory gate
     uint256 public constant DISPUTE_WINDOW = 4 hours;
 
     // ============ Storage ============
@@ -141,8 +148,9 @@ contract ChallengerMarketV2 is IChallengerMarketV2, Initializable, ReentrancyGua
         if (collateral_ == 0) revert InvalidAmount();
         if (odds_ < MIN_ODDS || odds_ > MAX_ODDS) revert InvalidOdds();
 
-        // Validate timestamps: endTime must be in the future if set;
+        // Validate timestamps: startTime/endTime must be in the future if set;
         // if both set, startTime must be before endTime
+        if (startTime_ > 0 && startTime_ <= block.timestamp) revert InvalidTime();
         if (endTime_ > 0 && endTime_ <= block.timestamp) revert InvalidTime();
         if (startTime_ > 0 && endTime_ > 0 && startTime_ >= endTime_) revert InvalidTime();
 
@@ -221,19 +229,27 @@ contract ChallengerMarketV2 is IChallengerMarketV2, Initializable, ReentrancyGua
     // ============ External Functions ============
 
     /// @notice Place a challenger bet
+    /// @dev Creator cannot bet on their own market to prevent dual-claim fund lockup
     function placeBet(uint256 amount) external override nonReentrant onlyOpen {
+        if (msg.sender == creator) revert CreatorCannotBet();
         if (amount == 0) revert InvalidAmount();
         if (startTime > 0 && block.timestamp < startTime) revert MarketNotStarted();
         if (endTime > 0 && block.timestamp > endTime) revert MarketEnded();
 
-        uint256 potentialPayout = (amount * odds) / WAD;
-        uint256 currentLiability = (totalBets * odds) / WAD;
-        if (currentLiability + potentialPayout > collateral) {
-            revert ExceedsCapacity(remainingCapacity());
+        uint256 _odds = odds;
+        uint256 _totalBets = totalBets;
+        uint256 _collateral = collateral;
+
+        uint256 potentialPayout = (amount * _odds) / WAD;
+        uint256 currentLiability = (_totalBets * _odds) / WAD;
+        if (currentLiability + potentialPayout > _collateral) {
+            uint256 remainingLiability = _collateral - currentLiability;
+            uint256 maxBet = (remainingLiability * WAD) / _odds;
+            revert ExceedsCapacity(maxBet);
         }
 
         _bets[msg.sender] += amount;
-        totalBets += amount;
+        totalBets = _totalBets + amount;
 
         emit BetPlaced(msg.sender, amount);
 
@@ -268,18 +284,6 @@ contract ChallengerMarketV2 is IChallengerMarketV2, Initializable, ReentrancyGua
         if (state != State.PendingApproval && state != State.Disputed) revert InvalidState();
         state = State.Approved;
         emit PayoutApproved();
-    }
-
-    /// @notice Bettor raises a dispute during the 4-hour dispute window
-    /// @dev Only callable by bettors (must have placed a bet) while in PendingApproval
-    function dispute(string calldata reason) external override {
-        if (state != State.PendingApproval) revert InvalidState();
-        if (block.timestamp > resolvedAt + DISPUTE_WINDOW) revert DisputeWindowClosed();
-        if (_bets[msg.sender] == 0) revert NotABettor();
-
-        state = State.Disputed;
-
-        emit MarketDisputed(msg.sender, reason);
     }
 
     /// @notice Admin rejects payout — transitions PendingApproval or Disputed → Rejected
@@ -340,22 +344,28 @@ contract ChallengerMarketV2 is IChallengerMarketV2, Initializable, ReentrancyGua
         if (msg.sender == feeRecipient) {
             recipient = feeRecipient;
         } else {
-            // Check if caller is factory owner
-            (bool okOwner, bytes memory ownerData) = factory.staticcall(abi.encodeWithSignature("owner()"));
-            bool isOwner = okOwner && abi.decode(ownerData, (address)) == msg.sender;
+            IFactoryView factoryView = IFactoryView(factory);
 
-            if (!isOwner) {
-                // Check if caller is a factory resolver
-                (bool okResolver, bytes memory resolverData) = factory.staticcall(
-                    abi.encodeWithSignature("resolvers(address)", msg.sender)
-                );
-                if (!okResolver || !abi.decode(resolverData, (bool))) revert Unauthorized();
+            // Check if caller is factory owner
+            try factoryView.owner() returns (address factoryOwner) {
+                if (factoryOwner != msg.sender) {
+                    // Check if caller is a factory resolver
+                    try factoryView.resolvers(msg.sender) returns (bool isResolver) {
+                        if (!isResolver) revert Unauthorized();
+                    } catch {
+                        revert Unauthorized();
+                    }
+                }
+            } catch {
+                revert Unauthorized();
             }
 
             // Route fees to factory's current feeRecipient
-            (bool okFee, bytes memory feeData) = factory.staticcall(abi.encodeWithSignature("feeRecipient()"));
-            if (!okFee) revert Unauthorized();
-            recipient = abi.decode(feeData, (address));
+            try factoryView.feeRecipient() returns (address factoryFeeRecipient) {
+                recipient = factoryFeeRecipient;
+            } catch {
+                revert Unauthorized();
+            }
         }
 
         uint256 fees = accumulatedPlatformFees;

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.24;
+pragma solidity 0.8.24;
 
 /// @title IChallengerMarketV2
 /// @notice Interface for FusionX Challenger Mode markets (challenger-only, static odds)
@@ -28,7 +28,6 @@ interface IChallengerMarketV2 {
     event MarketResolved(Outcome indexed outcome);
     event PayoutApproved();
     event PayoutRejected(string reason);
-    event MarketDisputed(address indexed disputer, string reason);
     event Claimed(address indexed user, uint256 amount);
     event MarketCancelled();
     event Refunded(address indexed user, uint256 amount);
@@ -48,8 +47,7 @@ interface IChallengerMarketV2 {
     error Unauthorized();
     error InvalidOdds();
     error InvalidAddress();
-    error DisputeWindowClosed();
-    error NotABettor();
+    error CreatorCannotBet();
     error MarketNotStarted();
     error MarketEnded();
     error InvalidTime();
@@ -78,7 +76,6 @@ interface IChallengerMarketV2 {
     function resolve(Outcome _outcome) external;
     function approvePayout() external;
     function rejectPayout(string calldata reason) external;
-    function dispute(string calldata reason) external;
     function claim() external;
     function cancel() external;
     function refund() external;

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.24;
+pragma solidity 0.8.24;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
@@ -29,6 +29,9 @@ contract ChallengerFactoryV2 is Initializable, OwnableUpgradeable, UUPSUpgradeab
     /// @notice Minimum time after resolution before admin can approve payout
     /// @dev Disabled for this version; set to 24 hours for mainnet if needed
     uint256 public constant PAYOUT_TIMELOCK = 0;
+
+    /// @notice Minimum collateral for market creation (1 USDT at 18 decimals)
+    uint256 public constant MIN_COLLATERAL = 1e18;
 
     // ============ State Variables ============
 
@@ -88,6 +91,7 @@ contract ChallengerFactoryV2 is Initializable, OwnableUpgradeable, UUPSUpgradeab
     // ============ Errors ============
 
     error InvalidAddress();
+    error InvalidAmount();
     error InvalidFeeRate();
     error TokenNotAllowed();
     error NotResolver();
@@ -224,6 +228,11 @@ contract ChallengerFactoryV2 is Initializable, OwnableUpgradeable, UUPSUpgradeab
         emit DefaultCreatorFeeRateUpdated(newRate);
     }
 
+    /// @notice Whitelist or delist a token for market creation
+    /// @dev WARNING: Only whitelist tokens with standard ERC-20 transfer behavior.
+    ///      Fee-on-transfer and rebasing tokens are NOT supported and will break
+    ///      market accounting (recorded amounts will diverge from actual balances).
+    ///      Verify token contract before whitelisting.
     function setAllowedToken(address token, bool status) external onlyOwner {
         if (token == address(0)) revert InvalidAddress();
         allowedTokens[token] = status;
@@ -282,7 +291,9 @@ contract ChallengerFactoryV2 is Initializable, OwnableUpgradeable, UUPSUpgradeab
         uint256 endTime
     ) internal returns (address market) {
         if (!allowedTokens[token]) revert TokenNotAllowed();
+        if (collateral < MIN_COLLATERAL) revert InvalidAmount();
         // Timestamp validation mirrors market initialize; fail fast here for better UX
+        if (startTime > 0 && startTime <= block.timestamp) revert InvalidTime();
         if (endTime > 0 && endTime <= block.timestamp) revert InvalidTime();
         if (startTime > 0 && endTime > 0 && startTime >= endTime) revert InvalidTime();
 
