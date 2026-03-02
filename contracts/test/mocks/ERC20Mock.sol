@@ -28,3 +28,5 @@ contract ERC20Mock is ERC20 {
         _burn(from, amount);
     }
 }
+
+# Test contract
